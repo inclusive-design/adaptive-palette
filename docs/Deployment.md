@@ -98,9 +98,8 @@ Use it only when you mean to erase your data, such as when you are uninstalling.
 
 There is no automatic update. Check the
 [releases page](https://github.com/inclusive-design/adaptive-palette/releases) for a newer
-version. To update, erase your data and delete the old app as described in
-[Uninstalling](#uninstalling), then install the new one. Close all of the app's browser tabs
-before you start the new version.
+version. Updating keeps your messages, settings, About Me notes and saved words, because your
+web browser keeps them, not the app.
 
 ## Uninstalling
 
