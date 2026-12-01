@@ -80,6 +80,10 @@ to the console.
 
 If Ollama reports no models at all, the feature is unavailable.
 
+The app loads this model when it opens and each time a message starts, so the first Make Sentence doesn't wait
+for the load. Ollama unloads a model after 5 minutes without a request to it, and loading it takes up to about
+17 s on a computer without a GPU. Nothing is loaded when the model is not installed.
+
 ## Interaction
 
 The `Sentence` button starts this feature. It becomes available when the input area has text.

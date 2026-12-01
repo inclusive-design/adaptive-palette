@@ -12,7 +12,7 @@
 
 import { vi } from "vitest";
 import {
-  getModelNames, hasModel, isLocalHost, isModelRunFailure, pickModel, pullModel, queryChat
+  getModelNames, hasModel, isLocalHost, isModelRunFailure, loadModel, pickModel, pullModel, queryChat
 } from "./OllamaApi";
 import ollama from "ollama/browser";
 import { adaptivePaletteGlobals } from "../state/GlobalData";
@@ -268,6 +268,16 @@ describe("OllamaApi", (): void => {
       );
 
       fetchSpy.mockRestore();
+    });
+  });
+
+  describe("loadModel", () => {
+    test("sends a chat with no messages, which Ollama answers by loading the model", async () => {
+      mockedOllama.chat.mockResolvedValue({ done: true, done_reason: "load" } as unknown as OllamaChatResponse);
+
+      await loadModel("llama3");
+      expect(mockedOllama.chat).toHaveBeenCalledTimes(1);
+      expect(mockedOllama.chat).toHaveBeenCalledWith({ model: "llama3", messages: [], stream: false });
     });
   });
 

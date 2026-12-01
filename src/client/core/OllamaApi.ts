@@ -164,6 +164,20 @@ export async function queryChat (query: string, modelName: string, systemPrompt?
 }
 
 /**
+ * Load a model into memory, so the next request to it doesn't wait for the load. Ollama loads a
+ * model for a chat with no messages and answers with no text, at once when the model is already
+ * loaded. Like any request, it restarts the time Ollama keeps the model loaded.
+ * @param {string} modelName - The model to load.
+ * @returns {Promise<void>} - Resolves when the model is loaded.
+ */
+export async function loadModel (modelName: string): Promise<void> {
+  if (!isLocalHost()) {
+    throw new Error(t("hosted"));
+  }
+  await ollama.chat({ model: modelName, messages: [], stream: false });
+}
+
+/**
  * How far a model download has got. `total` is always positive; a step that does not know
  * the size yet is not reported at all.
  */
