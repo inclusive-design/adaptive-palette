@@ -15,7 +15,7 @@ import { adaptivePaletteGlobals } from "../../state/GlobalData";
 import { queryChat } from "../../core/OllamaApi";
 import { setTestConfig } from "../../testUtils/TestConfig";
 import {
-  parseSentences, parseSentenceWords, parseWordsLine, requestSentences
+  parseSentences, parseSentenceWords, parseWordsLine, requestSentences, sentencePrompt
 } from "./TelegraphicTranslationUtils";
 import { FUTURE_INDICATOR_ID, PAST_INDICATOR_ID, PLURAL_INDICATOR_ID } from "./BlissSentenceUtils";
 import {
@@ -124,6 +124,27 @@ describe("telegraphicTranslation", (): void => {
     test("leaves a sentence with a malformed or missing words line out", (): void => {
       const words = parseSentenceWords("1. Jag åt.\n> trasig\n2. Jag äter.");
       expect(words.size).toBe(0);
+    });
+  });
+
+  describe("sentencePrompt", (): void => {
+    test("renders the prompts for a message", (): void => {
+      setTestConfig({ telegraphicTranslation: {
+        model: "", numSentences: 2, showBlissSentence: true,
+        systemPrompt: "Give {{numSentences}} sentences.", userPrompt: "Message: {{telegraphicMessage}}"
+      } });
+      expect(sentencePrompt("me hungry")).toEqual(expect.objectContaining({
+        system: "Give 2 sentences.", user: "Message: me hungry"
+      }));
+    });
+
+    // The preload reads this, so a Make Sentence request reuses all of its prompt but the message.
+    test("leaves out the message line for an empty message", (): void => {
+      setTestConfig({ telegraphicTranslation: {
+        model: "", numSentences: 2, showBlissSentence: true,
+        systemPrompt: "Give {{numSentences}} sentences.", userPrompt: "Message: {{telegraphicMessage}}"
+      } });
+      expect(sentencePrompt("").user).toBe("");
     });
   });
 

@@ -10,7 +10,7 @@
  * https://github.com/inclusive-design/adaptive-palette/blob/main/LICENSE
  */
 
-import type { ChatResponse} from "ollama/browser";
+import type { ChatResponse, Message } from "ollama/browser";
 import ollama, { Ollama } from "ollama/browser";
 import { t } from "../i18n/I18n";
 import { adaptivePaletteGlobals } from "../state/GlobalData";
@@ -144,6 +144,21 @@ function clientFor (abortSignal?: AbortSignal): Ollama {
 }
 
 /**
+ * The messages of a chat request: the system prompt, unless it is empty, then the query.
+ * @param {string} query - The user message.
+ * @param {string} systemPrompt - Optional system prompt.
+ * @returns {Message[]}
+ */
+function chatMessages (query: string, systemPrompt?: string): Message[] {
+  const messages: Message[] = [];
+  if (systemPrompt && systemPrompt.length !== 0) {
+    messages.push({ role: "system", content: systemPrompt });
+  }
+  messages.push({ role: "user", content: query });
+  return messages;
+}
+
+/**
  * Send a query, and optionally a system prompt, to the Ollama `chat()` service, and return the
  * whole reply.
  * @param {String} query        - The prompt string to query the service.
@@ -170,11 +185,7 @@ export async function queryChat (
   if (!isLocalHost()) {
     throw new Error(t("hosted"));
   }
-  const messages = [];
-  if (systemPrompt && systemPrompt.length !== 0) {
-    messages.push({ role: "system", content: systemPrompt });
-  }
-  messages.push({ role: "user", content: query });
+  const messages = chatMessages(query, systemPrompt);
 
   // No `keep_alive`: Ollama's default, or the user's `OLLAMA_KEEP_ALIVE`, keeps the model loaded
   // between requests.
@@ -201,18 +212,23 @@ export async function queryChat (
 }
 
 /**
- * Load a model into memory, so the next request to it doesn't wait for the load. Ollama loads a
- * model for a chat with no messages and answers with no text, at once when the model is already
- * loaded. Like any request, it restarts the time Ollama keeps the model loaded. Sends `NUM_BATCH`, so
- * the model loads the way the other requests need it.
+ * Load a model and have it read a prompt, so a later request that starts the same way doesn't wait for either.
+ * Ollama keeps a reusable copy of each prompt it reads, without about its last `NUM_BATCH` tokens, and a request
+ * that starts with the same text reads only the rest. Asks for one token of answer: only the reading is wanted.
+ * Like any request, it restarts the time Ollama keeps the model loaded.
  * @param {string} modelName - The model to load.
- * @returns {Promise<void>} - Resolves when the model is loaded.
+ * @param {string} systemPrompt - The system prompt, as the later request will send it.
+ * @param {string} query - The user message, as far as the later request will share it.
+ * @returns {Promise<void>} - Resolves when the prompt is read.
  */
-export async function loadModel (modelName: string): Promise<void> {
+export async function readPrompt (modelName: string, systemPrompt: string, query: string): Promise<void> {
   if (!isLocalHost()) {
     throw new Error(t("hosted"));
   }
-  await ollama.chat({ model: modelName, messages: [], stream: false, options: { num_batch: NUM_BATCH } });
+  await ollama.chat({
+    model: modelName, messages: chatMessages(query, systemPrompt), think: false, stream: false,
+    options: { num_batch: NUM_BATCH, num_predict: 1 }
+  });
 }
 
 /**

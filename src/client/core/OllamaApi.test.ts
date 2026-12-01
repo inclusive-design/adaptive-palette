@@ -12,7 +12,7 @@
 
 import { vi } from "vitest";
 import {
-  NUM_BATCH, getModelNames, hasModel, isLocalHost, isModelRunFailure, loadModel, pickModel, pullModel, queryChat
+  NUM_BATCH, getModelNames, hasModel, isLocalHost, isModelRunFailure, pickModel, pullModel, queryChat, readPrompt
 } from "./OllamaApi";
 import ollama from "ollama/browser";
 import { adaptivePaletteGlobals } from "../state/GlobalData";
@@ -296,15 +296,20 @@ describe("OllamaApi", (): void => {
     });
   });
 
-  describe("loadModel", () => {
-    test("sends a chat with no messages, which Ollama answers by loading the model", async () => {
-      mockedOllama.chat.mockResolvedValue({ done: true, done_reason: "load" } as unknown as OllamaChatResponse);
+  describe("readPrompt", () => {
+    test("sends the prompt for one token of answer, so Ollama loads the model and reads the prompt", async () => {
+      mockedOllama.chat.mockResolvedValue({ done: true } as unknown as OllamaChatResponse);
 
-      await loadModel("llama3");
+      await readPrompt("llama3", "Be brief.", "Hello");
       expect(mockedOllama.chat).toHaveBeenCalledTimes(1);
-      // The same batch size as every other request, or Ollama would load the model again for the next one.
+      // The same messages and `think` as `queryChat()`, or Ollama's copy wouldn't match the real request's start. The
+      // same batch size as every other request, or Ollama would load the model again.
       expect(mockedOllama.chat).toHaveBeenCalledWith({
-        model: "llama3", messages: [], stream: false, options: { num_batch: NUM_BATCH }
+        model: "llama3",
+        messages: [{ role: "system", content: "Be brief." }, { role: "user", content: "Hello" }],
+        think: false,
+        stream: false,
+        options: { num_batch: NUM_BATCH, num_predict: 1 }
       });
     });
   });

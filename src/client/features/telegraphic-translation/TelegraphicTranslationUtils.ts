@@ -129,6 +129,41 @@ export function parseSentenceWords (content: string): Map<string, SentenceSpanTy
 }
 
 /**
+ * The model and the two prompts Make Sentence sends.
+ */
+export type SentencePromptType = {
+  model: string,
+  system: string,
+  user: string
+};
+
+/**
+ * The prompt Make Sentence sends for a message, in the UI language. The preload reads it with an empty message,
+ * which leaves out the message line, so a later request reuses all of it but the message.
+ * @param {string} telegraphicMessage - The labels from the input area, space separated.
+ * @returns {SentencePromptType}
+ * @throws {Error} When Make Sentence is off or has no prompt in the UI language.
+ */
+export function sentencePrompt (telegraphicMessage: string): SentencePromptType {
+  const config = adaptivePaletteGlobals.config.telegraphicTranslation;
+  const prompts = promptsFor(config, languageSignal.value);
+  if (!config || !prompts) {
+    throw new Error(t("sentenceNotConfigured"));
+  }
+  const values = {
+    numSentences: String(config.numSentences),
+    telegraphicMessage,
+    attributes: attributesPromptText(),
+    aboutMe: aboutMePromptText()
+  };
+  return {
+    model: pickModel(config.model),
+    system: renderTemplate(prompts.systemPrompt, values),
+    user: renderPromptLines(prompts.userPrompt, values)
+  };
+}
+
+/**
  * Ask the model to turn a telegraphic message into complete sentences.
  * @param {string} telegraphicMessage - The labels from the input area, space separated.
  * @param {AbortSignal} abortSignal - Optional signal to cancel the request when the user
@@ -140,19 +175,8 @@ export function parseSentenceWords (content: string): Map<string, SentenceSpanTy
 export async function requestSentences (
   telegraphicMessage: string, abortSignal?: AbortSignal, onProgress?: (partial: PartialTranslationType) => void
 ): Promise<TranslationResultType> {
-  const config = adaptivePaletteGlobals.config.telegraphicTranslation;
   const language = languageSignal.value;
-  const prompts = promptsFor(config, language);
-  if (!config || !prompts) {
-    throw new Error(t("sentenceNotConfigured"));
-  }
-  const model = pickModel(config.model);
-  const values = {
-    numSentences: String(config.numSentences),
-    telegraphicMessage,
-    attributes: attributesPromptText(),
-    aboutMe: aboutMePromptText()
-  };
+  const { model, system, user } = sentencePrompt(telegraphicMessage);
 
   // Each line is judged on its own, so parsing the reply so far gives the start of what parsing the whole reply
   // gives.
@@ -161,13 +185,7 @@ export async function requestSentences (
     written += `${line}\n`;
     onProgress({ sentences: parseSentences(written), words: parseSentenceWords(written) });
   });
-  const response = await queryChat(
-    renderPromptLines(prompts.userPrompt, values),
-    model,
-    renderTemplate(prompts.systemPrompt, values),
-    abortSignal,
-    onLine
-  );
+  const response = await queryChat(user, model, system, abortSignal, onLine);
   const content = response.message.content || "";
   const sentences = parseSentences(content);
   if (sentences.length === 0) {
