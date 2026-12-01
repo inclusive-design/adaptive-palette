@@ -123,7 +123,8 @@ under the layer are inert: Tab, switch scanning and screen readers skip them. Th
 From top to bottom, the layer holds:
 
 1. A header: "Choose a sentence", the status line, and **Edit message**.
-2. One slot per sentence asked for. A sentence that has not arrived yet leaves its slot empty.
+2. One slot per sentence asked for. Each sentence fills its slot as soon as the model has written it; one that has
+   not arrived yet leaves its slot empty.
    `numSentences` is at most 3. A sentence whose Bliss row does not fit its slot shows its text
    only, cut off after 2 lines; a screen reader still reads all of it.
 3. The typing area: a text field, **Speak** and **✓ Done**. Typing does not wait for the model.
@@ -138,6 +139,9 @@ The sentence area can be in one of four states:
    - Announces `⏳ Making sentences…` in a live region, or `⏳ Making more sentences…` when a recalled
      sentence is already showing.
    - Shows any recalled sentence in the first slot.
+   - Shows each of the model's sentences as soon as it is written, below the ones already there. In a language
+     whose Bliss row comes from the model's words line, the sentence shows as text first and its Bliss row
+     appears when the words line arrives.
 
 3. **Choices**
    - Displays one button per sentence: a recalled one first if there is one, followed by the model's
@@ -145,7 +149,7 @@ The sentence area can be in one of four states:
 
 4. **Error**
    - Announces `⚠ Could not make sentences. Try again.`
-   - Any recalled sentence and the typing area stay usable.
+   - The sentences already shown and the typing area stay usable.
 
 **Edit message** closes the layer and keeps the message and its attributes. **✓ Done** closes it and
 clears them.

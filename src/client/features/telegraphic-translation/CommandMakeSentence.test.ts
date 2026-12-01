@@ -171,7 +171,7 @@ describe("CommandMakeSentence", (): void => {
     });
     expect(mockedQueryChat).toHaveBeenCalledWith(
       "Telegraphic message: me hungry", "phony-model:12b", "Give 3 sentences.",
-      expect.any(AbortSignal)
+      expect.any(AbortSignal), expect.any(Function)
     );
   });
 

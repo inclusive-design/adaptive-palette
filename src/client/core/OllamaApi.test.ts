@@ -272,6 +272,28 @@ describe("OllamaApi", (): void => {
 
       fetchSpy.mockRestore();
     });
+
+    test("with onLine, streams the reply and passes on each line as it is finished", async () => {
+      // A reply whose chunks split a line, as Ollama's do.
+      const parts = [
+        { message: { role: "assistant", content: "I want" }, done: false },
+        { message: { role: "assistant", content: " water.\nI would" }, done: false },
+        { message: { role: "assistant", content: " like water." }, done: true }
+      ];
+      mockedOllama.chat.mockResolvedValue({
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async *[Symbol.asyncIterator] () {
+          for (const part of parts) { yield part; }
+        }
+      } as unknown as OllamaChatResponse);
+      const lines: string[] = [];
+
+      const response = await queryChat(mockQuery, mockModel, undefined, undefined, (line) => lines.push(line));
+
+      expect(mockedOllama.chat).toHaveBeenCalledWith(expect.objectContaining({ stream: true }));
+      expect(lines).toEqual(["I want water.", "I would like water."]);
+      expect(response.message.content).toBe("I want water.\nI would like water.");
+    });
   });
 
   describe("loadModel", () => {

@@ -139,7 +139,7 @@ describe("telegraphicTranslation", (): void => {
 
       const result = await requestSentences("jag hungrig");
 
-      expect(mockedQueryChat).toHaveBeenCalledWith("Message: jag hungrig", expect.any(String), "sv system", undefined);
+      expect(mockedQueryChat).toHaveBeenCalledWith("Message: jag hungrig", expect.any(String), "sv system", undefined, undefined);
       expect(result.language).toBe("sv");
     });
 
@@ -168,6 +168,7 @@ describe("telegraphicTranslation", (): void => {
         "Telegraphic message: me hungry",
         "phony-model:12b",
         "Give 3 sentences.",
+        undefined,
         undefined
       );
     });
@@ -184,7 +185,8 @@ describe("telegraphicTranslation", (): void => {
         "Telegraphic message: me hungry",
         "phony-model:12b",
         "Give 3 sentences.",
-        controller.signal
+        controller.signal,
+        undefined
       );
       // An `AbortSignal`'s state lives in prototype getters, so deep equality treats any two
       // signals as alike. Only identity proves the caller's own signal was forwarded rather

@@ -63,8 +63,7 @@ most recent use. A suggestion is never repeated within the row, and the word alr
 the message is never suggested.
 
 When the model query is on, the third tier stops filling slots. Its evidence is the weakest of the
-three, and those slots are the ones the model's words go into. The tally still counts, as the measure
-of how much the user uses a word when the model's words are ranked.
+three, and those slots are the ones the model's words go into.
 
 ## Words from the model
 
@@ -86,8 +85,9 @@ suggestion slot.
 
 ### UI Behavior & Race Conditions
 
-* **Appending only:** Model suggestions are appended to empty slots. Existing words on the screen are
-immutable; they never shift position or change.
+* **Appending only:** Each of the model's words fills the next empty slot as soon as the model has written it.
+Existing words on the screen are immutable; they never shift position or change. Once every empty slot has a
+word, the request is cancelled, so the model stops writing words no one will see.
 * **Stale request handling:** Incoming replies are evaluated against the current input. If a reply arrives
 after the user has already modified the message, the stale reply is discarded to prevent race conditions.
 
@@ -110,37 +110,9 @@ history suggestions.
 
 ### Ordering
 
-A word the model returns that is already on screen is dropped. What is left is ranked by this formula:
-
-```text
-score(w) = W_HISTORY × P_history(w) + W_MODEL × P_model(w)
-```
-
-* `W_HISTORY`, weight of history word, defaulted to 0.4.
-* `W_MODEL`, weight of model word, defaulted to 0.6.
-* `P_model`, its position in the model's reply: 1st = 1.0, 2nd = 0.9, and so on down to 0.
-* `P_history`, how much of the candidates' total use in the message log belongs to that word.
-
-```text
-P_history(w) = count(w) / Σ count(c) for every candidate c in the model's reply
-```
-
-`count(w)` is how often the label `w` appears anywhere in the message log. When no candidate has
-ever been used, every `P_history` is 0.
-
-**Worked example** — context "I want", history slots already showing `want` and `coffee`, model
-replies `food`, `tea`, `juice`, `hug`. Log counts: `tea` 6, `hug` 2, `food` 0, `juice` 0, so the
-candidate sum is 8.
-
-| word | P_history | P_model | score = 0.4·Ph + 0.6·Pm |
-| --- | --- | --- | --- |
-| tea | 0.75 | 0.9 | 0.30 + 0.54 = **0.84** |
-| food | 0 | 1.0 | 0 + 0.60 = **0.60** |
-| hug | 0.25 | 0.7 | 0.10 + 0.42 = **0.52** |
-| juice | 0 | 0.8 | 0 + 0.48 = **0.48** |
-
-Appended order: `tea`, `food`, `hug`, `juice`. A word the user actually uses outranks one the
-model merely liked better.
+The model's words fill the empty slots in the order the model wrote them. A word already on screen is dropped,
+and so is a word with no symbol. They are not re-ranked by how much the user uses them, since a word on screen
+can't move when a better-scoring one arrives after it.
 
 ### Finding a symbol for a word
 

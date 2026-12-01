@@ -116,6 +116,83 @@ describe("telegraphicTranslationState", (): void => {
     adaptivePaletteGlobals.navigationStack.flushReset(null);
   });
 
+  /**
+   * Have the model write `first`, wait until `finish()` is called, then write `rest`. Returns
+   * `finish`.
+   * @param {string[]} first - The lines written before the pause.
+   * @param {string[]} rest - The lines written after it.
+   * @returns {Function}
+   */
+  const replyInTwoParts = (first: string[], rest: string[]): (() => void) => {
+    let finish!: () => void;
+    const paused = new Promise<void>((resolve) => { finish = resolve; });
+    mockedQueryChat.mockImplementation(async (query, model, system, signal, onLine) => {
+      first.forEach((line) => onLine?.(line));
+      await paused;
+      rest.forEach((line) => onLine?.(line));
+      return { message: { content: [...first, ...rest].join("\n") } } as unknown as Awaited<ReturnType<typeof queryChat>>;
+    });
+    return finish;
+  };
+
+  describe("sentences shown as they are written", (): void => {
+    test("a sentence shows as soon as its line is written, and the rest follow below it", async (): Promise<void> => {
+      editMessage(INPUT_CONTENTS);
+      const finish = replyInTwoParts(["I am hungry."], ["Are you hungry?", "I want to eat."]);
+
+      const making = requestForCurrentMessage();
+      await vi.waitFor(() => expect(sentenceCompletionsSignal.value.sentences).toEqual(["I am hungry."]));
+      expect(sentenceCompletionsSignal.value.status).toBe("working");
+
+      finish();
+      await making;
+      expect(sentenceCompletionsSignal.value.status).toBe("ready");
+      expect(sentenceCompletionsSignal.value.sentences)
+        .toEqual(["I am hungry.", "Are you hungry?", "I want to eat."]);
+    });
+
+    test("a sentence's words line adds its words when it arrives", async (): Promise<void> => {
+      editMessage(INPUT_CONTENTS);
+      const finish = replyInTwoParts(["Jag är hungrig."], ["> Jag=jag | är=vara | hungrig=hungrig | ."]);
+
+      const making = requestForCurrentMessage();
+      await vi.waitFor(() => expect(sentenceCompletionsSignal.value.sentences).toEqual(["Jag är hungrig."]));
+      expect(sentenceCompletionsSignal.value.words?.has("Jag är hungrig.")).toBe(false);
+
+      finish();
+      await making;
+      expect(sentenceCompletionsSignal.value.words?.get("Jag är hungrig.")?.map((span) => span.key))
+        .toEqual(["jag", "vara", "hungrig", "."]);
+    });
+
+    test("sentences written after the message changed are not shown", async (): Promise<void> => {
+      editMessage(INPUT_CONTENTS);
+      const finish = replyInTwoParts(["I am hungry."], ["Are you hungry?"]);
+
+      const making = requestForCurrentMessage();
+      await vi.waitFor(() => expect(sentenceCompletionsSignal.value.sentences).toHaveLength(1));
+      // The test's dialog stand-in confirms the discard.
+      editMessage(EDITED_CONTENTS);
+      finish();
+      await making;
+      expect(sentenceCompletionsSignal.value).toEqual(IDLE_SENTENCE_STATE);
+    });
+
+    test("a failure keeps the sentences already shown", async (): Promise<void> => {
+      editMessage(INPUT_CONTENTS);
+      mockedQueryChat.mockImplementation(async (query, model, system, signal, onLine) => {
+        onLine?.("I am hungry.");
+        await Promise.resolve();
+        throw new Error("Ollama went away");
+      });
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      await requestForCurrentMessage();
+      expect(sentenceCompletionsSignal.value.status).toBe("error");
+      expect(sentenceCompletionsSignal.value.sentences).toEqual(["I am hungry."]);
+    });
+  });
+
   test("currentTelegraphicMessage joins the symbol labels with spaces", (): void => {
     editMessage(INPUT_CONTENTS);
     expect(currentTelegraphicMessage()).toBe("me hungry");
@@ -214,7 +291,7 @@ describe("telegraphicTranslationState", (): void => {
     });
     expect(mockedQueryChat).toHaveBeenCalledWith(
       "Telegraphic message: me hungry", "phony-model:12b", "Give 3 sentences.",
-      expect.any(AbortSignal)
+      expect.any(AbortSignal), expect.any(Function)
     );
   });
 

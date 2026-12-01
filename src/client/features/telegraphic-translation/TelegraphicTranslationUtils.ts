@@ -29,6 +29,14 @@ export type TranslationResultType = {
   words: Map<string, SentenceSpanType[]>
 };
 
+/**
+ * The sentences, and the words of each, in the part of the reply written so far.
+ */
+export type PartialTranslationType = {
+  sentences: string[],
+  words: Map<string, SentenceSpanType[]>
+};
+
 // The tags a word in a words line may carry, and the indicator each one calls for.
 const WORD_TAG_INDICATORS: Record<string, number> = {
   past: PAST_INDICATOR_ID,
@@ -125,9 +133,13 @@ export function parseSentenceWords (content: string): Map<string, SentenceSpanTy
  * @param {string} telegraphicMessage - The labels from the input area, space separated.
  * @param {AbortSignal} abortSignal - Optional signal to cancel the request when the user
  *                                edits the message the sentences were asked for.
+ * @param {Function} onProgress - Optional. Called with the sentences written so far each time the model finishes
+ *                                a line. The lists only grow, so what is shown never moves.
  * @returns {Promise<TranslationResultType>}
  */
-export async function requestSentences (telegraphicMessage: string, abortSignal?: AbortSignal): Promise<TranslationResultType> {
+export async function requestSentences (
+  telegraphicMessage: string, abortSignal?: AbortSignal, onProgress?: (partial: PartialTranslationType) => void
+): Promise<TranslationResultType> {
   const config = adaptivePaletteGlobals.config.telegraphicTranslation;
   const language = languageSignal.value;
   const prompts = promptsFor(config, language);
@@ -142,11 +154,19 @@ export async function requestSentences (telegraphicMessage: string, abortSignal?
     aboutMe: aboutMePromptText()
   };
 
+  // Each line is judged on its own, so parsing the reply so far gives the start of what parsing the whole reply
+  // gives.
+  let written = "";
+  const onLine = onProgress && ((line: string): void => {
+    written += `${line}\n`;
+    onProgress({ sentences: parseSentences(written), words: parseSentenceWords(written) });
+  });
   const response = await queryChat(
     renderPromptLines(prompts.userPrompt, values),
     model,
     renderTemplate(prompts.systemPrompt, values),
-    abortSignal
+    abortSignal,
+    onLine
   );
   const content = response.message.content || "";
   const sentences = parseSentences(content);

@@ -499,4 +499,52 @@ describe("wordPrediction model query", (): void => {
       expect(mockedQueryChat.mock.calls[0][0]).toBe("Message so far: I");
     });
   });
+
+  describe("words shown as they are written", (): void => {
+    /**
+     * Have the model write `first`, then wait until the returned function is called before writing `rest`.
+     */
+    const replyInTwoParts = (first: string[], rest: string[]): (() => void) => {
+      let finish!: () => void;
+      const paused = new Promise<void>((resolve) => { finish = resolve; });
+      mockedQueryChat.mockImplementation(async (query, model, system, signal, onLine) => {
+        first.forEach((line) => onLine?.(line));
+        await paused;
+        rest.forEach((line) => onLine?.(line));
+        return { message: { content: [...first, ...rest].join("\n") } } as unknown as Awaited<ReturnType<typeof queryChat>>;
+      });
+      return finish;
+    };
+
+    test("a word shows while the model is still writing", async (): Promise<void> => {
+      const finish = replyInTwoParts(["food"], ["tea"]);
+      compose("I", "want");
+      await waitForQuery();
+
+      const shown = modelWordsSignal.value;
+      expect(shown.status).toBe("working");
+      expect(shown.status === "working" && shown.payloads?.map((payload) => payload.label)).toEqual(["food"]);
+
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      const done = modelWordsSignal.value;
+      expect(done.status === "ready" && done.payloads.map((payload) => payload.label)).toEqual(["food", "tea"]);
+    });
+
+    test("once every empty slot has a word, the request is cancelled", async (): Promise<void> => {
+      let signalSeen: AbortSignal | undefined;
+      // Writes more words than there are slots, then never finishes: only the cancel ends it.
+      mockedQueryChat.mockImplementation(async (query, model, system, signal, onLine) => {
+        signalSeen = signal;
+        ["food", "tea", "coffee", "water", "music", "juice", "milk", "bread", "apple", "cake"]
+          .forEach((line) => onLine?.(line));
+        return await new Promise(() => undefined);
+      });
+      compose("I", "want");
+      await waitForQuery();
+
+      expect(modelWordsSignal.value.status).toBe("ready");
+      expect(signalSeen?.aborted).toBe(true);
+    });
+  });
 });

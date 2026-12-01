@@ -712,10 +712,9 @@ async function measureRound (host, config, messages) {
     await timed("Make Sentence", chatMessages(sentences, warmMessage1)),
     await timed("Make Sentence", chatMessages(sentences, warmMessage2))
   ];
-  // Not streamed, like the app's own request. A computer that answers in time has nothing to
-  // cancel.
+  // Streamed, like the app's own request. A computer that answers in time has nothing to cancel.
   const cancelled = {
-    model, messages: wordMessages(config.wordPrediction, afterSymbolMessage), think: false, stream: false,
+    model, messages: wordMessages(config.wordPrediction, afterSymbolMessage), think: false, stream: true,
     options: { num_batch: NUM_BATCH }
   };
   await api(host, "chat", cancelled, undefined, AbortSignal.timeout(CANCEL_AFTER_MS)).catch(() => {});

@@ -201,7 +201,8 @@ export function currentTelegraphicMessage (): string {
  * A sentence already approved for this message is recalled from the message log and shown
  * first. With one sentence asked for in the setting and no attributes set, that is the whole
  * answer and the model is not queried; otherwise the model fills the rest of the list below
- * it. Nothing is spoken or logged here: that waits for the user to pick a sentence.
+ * it. Each sentence shows as soon as the model has written it. Nothing is spoken or logged here:
+ * that waits for the user to pick a sentence.
  * @param {string} telegraphicMessage - The message to translate, as shown in the input area.
  * @returns {Promise<void>}
  */
@@ -240,23 +241,32 @@ export async function makeSentences (telegraphicMessage: string): Promise<void> 
       recalledSentence: recalled?.sentence ?? null, model, telegraphicMessage,
       language: languageSignal.value
     };
-    const result = await requestSentences(telegraphicMessage, controller.signal);
-    // Sentences are only displayed if the user has not changed the message or moved on since
-    // the request was made.
-    const pending = sentenceCompletionsSignal.peek();
-    if (controller.signal.aborted || pending.status !== "working" ||
-        pending.telegraphicMessage !== telegraphicMessage) {
-      return;
-    }
-    // A recalled sentence keeps its place at the top, and the fill tops the list up to
-    // `numSentences` without repeating it.
-    const sentences = recalled
-      ? [recalled.sentence, ...result.sentences
+    // A recalled sentence keeps its place at the top, and the model's sentences fill the list up to
+    // `numSentences` without repeating it. Applied to the sentences written so far, this only ever appends.
+    const listed = (modelSentences: string[]): string[] => (recalled
+      ? [recalled.sentence, ...modelSentences
         .filter((sentence) => sentence !== recalled.sentence)
         .slice(0, numSentences - 1)]
-      : result.sentences.slice(0, numSentences);
+      : modelSentences.slice(0, numSentences));
+    // Sentences are only displayed if the user has not changed the message or moved on since
+    // the request was made.
+    const isCurrent = (): boolean => {
+      const pending = sentenceCompletionsSignal.peek();
+      return !controller.signal.aborted && pending.status === "working" &&
+        pending.telegraphicMessage === telegraphicMessage;
+    };
+    const result = await requestSentences(telegraphicMessage, controller.signal, (partial): void => {
+      if (isCurrent()) {
+        sentenceCompletionsSignal.value = {
+          ...sentenceCompletionsSignal.peek(), sentences: listed(partial.sentences), words: partial.words
+        };
+      }
+    });
+    if (!isCurrent()) {
+      return;
+    }
     sentenceCompletionsSignal.value = {
-      status: "ready", sentences, recalledSentence: recalled?.sentence ?? null,
+      status: "ready", sentences: listed(result.sentences), recalledSentence: recalled?.sentence ?? null,
       model: result.model, telegraphicMessage, language: result.language, words: result.words
     };
   } catch (error) {
@@ -269,7 +279,7 @@ export async function makeSentences (telegraphicMessage: string): Promise<void> 
     const errorKey = isModelRunFailure(error) ? "sentenceModelFailed" as const : undefined;
     const pending = sentenceCompletionsSignal.peek();
     if (pending.status === "working" && pending.telegraphicMessage === telegraphicMessage) {
-      // Keeps a recalled sentence and the model query: the user can still speak, and what they
+      // Keeps the sentences already shown and the model query: the user can still speak, and what they
       // type is still recorded against the message.
       sentenceCompletionsSignal.value = { ...pending, status: "error", errorKey };
     } else if (pending.status === "idle") {

@@ -156,9 +156,15 @@ function clientFor (abortSignal?: AbortSignal): Ollama {
  *                                Rejects with a `DOMException` named `"AbortError"` when
  *                                the signal fires; callers that cancel deliberately should
  *                                not treat that as a failure.
+ * @param {Function} onLine     - Optional. Called with each line of the reply as soon as the
+ *                                model has written it, the last one included. With it, the
+ *                                reply is streamed.
  * @return {Promise<ChatResponse>} - The reply.
  */
-export async function queryChat (query: string, modelName: string, systemPrompt?: string, abortSignal?: AbortSignal): Promise<ChatResponse> {
+export async function queryChat (
+  query: string, modelName: string, systemPrompt?: string, abortSignal?: AbortSignal,
+  onLine?: (line: string) => void
+): Promise<ChatResponse> {
   // The last check before a request leaves the page: a hosted page never reaches Ollama, even
   // when a caller forgets its own check.
   if (!isLocalHost()) {
@@ -172,9 +178,26 @@ export async function queryChat (query: string, modelName: string, systemPrompt?
 
   // No `keep_alive`: Ollama's default, or the user's `OLLAMA_KEEP_ALIVE`, keeps the model loaded
   // between requests.
-  return await clientFor(abortSignal).chat({
-    model: modelName, messages, think: false, stream: false, options: { num_batch: NUM_BATCH }
-  });
+  const request = { model: modelName, messages, think: false, options: { num_batch: NUM_BATCH } };
+  const client = clientFor(abortSignal);
+  if (!onLine) {
+    return await client.chat({ ...request, stream: false });
+  }
+  let content = "";
+  // The part of the reply after its last line break: a line still being written.
+  let unfinished = "";
+  let last: ChatResponse | undefined;
+  for await (const part of await client.chat({ ...request, stream: true })) {
+    const lines = (unfinished + part.message.content).split("\n");
+    unfinished = lines.pop() ?? "";
+    content += part.message.content;
+    last = part;
+    lines.forEach(onLine);
+  }
+  if (unfinished.length > 0) {
+    onLine(unfinished);
+  }
+  return { ...last, message: { role: "assistant", content } } as ChatResponse;
 }
 
 /**

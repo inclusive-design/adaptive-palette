@@ -50,8 +50,8 @@ type PredictedWordsPropsType = {
  * used after the same words before. Choosing one adds it to the message exactly as choosing
  * the symbol from a palette does.
  *
- * When a model is answering as well, its words are appended to the slots the history left
- * empty.
+ * When a model is answering as well, each of its words fills the next slot the history left empty
+ * as soon as the model has written it.
  *
  * The row keeps its place whenever the feature is on, even with nothing to suggest: a row
  * that appears and disappears would shift everything below it mid-composition.
@@ -83,9 +83,10 @@ export function PredictedWords (props: PredictedWordsPropsType): VNode | null {
   // model was asked under the combined key, so the row has to compare against that same key.
   const contextKey = queryContextKeyOf(messageUpToCaret(payloads, caretPosition));
   // Checked here too: model words already shown stay in the signal after a save turns the model off.
+  // Words arrive one at a time while the model is still writing, so a `working` state can carry some.
   const modelSuggestions =
-    isModelTierActive() && modelWords.status === "ready" && modelWords.contextKey === contextKey
-      ? modelWords.payloads
+    isModelTierActive() && modelWords.status !== "idle" && modelWords.contextKey === contextKey
+      ? modelWords.payloads ?? []
       : [];
   const isQuerying = modelWords.status === "working" && modelWords.contextKey === contextKey;
   const suggestions = [...historySuggestions, ...modelSuggestions];
