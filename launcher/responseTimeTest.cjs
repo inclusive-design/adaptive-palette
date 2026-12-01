@@ -45,6 +45,9 @@ const DEFAULT_MESSAGES = ["want drink water", "go park tomorrow", "mother come h
 const ROUNDS = 3;
 // How long the word prediction asked for after a symbol runs before Make Sentence cancels it.
 const CANCEL_AFTER_MS = 1000;
+// How many prompt tokens Ollama reads at a time. The same as `NUM_BATCH` in `src/client/core/OllamaApi.ts`,
+// which this .cjs file cannot import; a test checks they agree.
+const NUM_BATCH = 80;
 
 // The `ollama serve` this tool started, stopped when the tool exits however it exits.
 let server;
@@ -699,7 +702,7 @@ async function measureRound (host, config, messages) {
   const [coldMessage, warmMessage1, warmMessage2, afterSymbolMessage] = messages;
   const timed = async (label, chat) => {
     process.stdout.write(`  ${label}... `);
-    const result = await streamChat(host, { model, messages: chat, think: false });
+    const result = await streamChat(host, { model, messages: chat, think: false, options: { num_batch: NUM_BATCH } });
     console.log(`${(result.ms / 1000).toFixed(1)} s, ${result.reply.prompt_eval_count} prompt tokens`);
     return result;
   };
@@ -711,7 +714,10 @@ async function measureRound (host, config, messages) {
   ];
   // Not streamed, like the app's own request. A computer that answers in time has nothing to
   // cancel.
-  const cancelled = { model, messages: wordMessages(config.wordPrediction, afterSymbolMessage), think: false, stream: false };
+  const cancelled = {
+    model, messages: wordMessages(config.wordPrediction, afterSymbolMessage), think: false, stream: false,
+    options: { num_batch: NUM_BATCH }
+  };
   await api(host, "chat", cancelled, undefined, AbortSignal.timeout(CANCEL_AFTER_MS)).catch(() => {});
   const afterSymbol = await timed("Make Sentence right after a symbol", chatMessages(sentences, afterSymbolMessage));
   const words = await timed("Word prediction", wordMessages(config.wordPrediction, coldMessage));
@@ -823,8 +829,8 @@ function ownsUserOllamaDir () {
 }
 
 module.exports = {
-  COLUMNS, ROW_COLUMNS, api, chatMessages, gpuUse, installedName, isSentenceLine, isWordLine, ollamaAssets,
-  parseMacGpu, parseNvidiaSmi, parseWindowsGpu, resultValues, spreadsheetRow, streamChat, wordMessages
+  COLUMNS, NUM_BATCH, ROW_COLUMNS, api, chatMessages, gpuUse, installedName, isSentenceLine, isWordLine,
+  ollamaAssets, parseMacGpu, parseNvidiaSmi, parseWindowsGpu, resultValues, spreadsheetRow, streamChat, wordMessages
 };
 
 if (require.main === module) {

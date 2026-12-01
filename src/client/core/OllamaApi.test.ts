@@ -12,7 +12,7 @@
 
 import { vi } from "vitest";
 import {
-  getModelNames, hasModel, isLocalHost, isModelRunFailure, loadModel, pickModel, pullModel, queryChat
+  NUM_BATCH, getModelNames, hasModel, isLocalHost, isModelRunFailure, loadModel, pickModel, pullModel, queryChat
 } from "./OllamaApi";
 import ollama from "ollama/browser";
 import { adaptivePaletteGlobals } from "../state/GlobalData";
@@ -190,6 +190,7 @@ describe("OllamaApi", (): void => {
         model: mockModel,
         think: false,
         stream: false,
+        options: { num_batch: NUM_BATCH },
         messages: [
           { role: "user", content: mockQuery },
         ],
@@ -206,6 +207,7 @@ describe("OllamaApi", (): void => {
         model: mockModel,
         think: false,
         stream: false,
+        options: { num_batch: NUM_BATCH },
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: mockQuery },
@@ -251,6 +253,7 @@ describe("OllamaApi", (): void => {
         model: mockModel,
         think: false,
         stream: false,
+        options: { num_batch: NUM_BATCH },
         messages: [
           { role: "user", content: mockQuery },
         ],
@@ -277,7 +280,10 @@ describe("OllamaApi", (): void => {
 
       await loadModel("llama3");
       expect(mockedOllama.chat).toHaveBeenCalledTimes(1);
-      expect(mockedOllama.chat).toHaveBeenCalledWith({ model: "llama3", messages: [], stream: false });
+      // The same batch size as every other request, or Ollama would load the model again for the next one.
+      expect(mockedOllama.chat).toHaveBeenCalledWith({
+        model: "llama3", messages: [], stream: false, options: { num_batch: NUM_BATCH }
+      });
     });
   });
 

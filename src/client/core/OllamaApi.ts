@@ -117,6 +117,18 @@ export function isModelRunFailure (error: unknown): boolean {
 }
 
 /**
+ * How many prompt tokens Ollama reads at a time. Ollama checks for a cancelled request, and saves a copy of the
+ * prompt read so far for the next request to reuse, only between batches. With its default of 512, a cancelled
+ * word prediction is read to the end before the next request starts, and a new message reads the whole system
+ * prompt again.
+ *
+ * Every request sends the same value, since a different one makes Ollama load the model again. `gemma4` doesn't
+ * load below about 70, because its image reader needs that many tokens in one batch. Copied in
+ * `launcher/responseTimeTest.cjs`.
+ */
+export const NUM_BATCH = 80;
+
+/**
  * The client a request should go through.
  *
  * Ollama's own abort only covers streaming requests, so a cancellable request gets its own
@@ -160,13 +172,16 @@ export async function queryChat (query: string, modelName: string, systemPrompt?
 
   // No `keep_alive`: Ollama's default, or the user's `OLLAMA_KEEP_ALIVE`, keeps the model loaded
   // between requests.
-  return await clientFor(abortSignal).chat({ model: modelName, messages, think: false, stream: false });
+  return await clientFor(abortSignal).chat({
+    model: modelName, messages, think: false, stream: false, options: { num_batch: NUM_BATCH }
+  });
 }
 
 /**
  * Load a model into memory, so the next request to it doesn't wait for the load. Ollama loads a
  * model for a chat with no messages and answers with no text, at once when the model is already
- * loaded. Like any request, it restarts the time Ollama keeps the model loaded.
+ * loaded. Like any request, it restarts the time Ollama keeps the model loaded. Sends `NUM_BATCH`, so
+ * the model loads the way the other requests need it.
  * @param {string} modelName - The model to load.
  * @returns {Promise<void>} - Resolves when the model is loaded.
  */
@@ -174,7 +189,7 @@ export async function loadModel (modelName: string): Promise<void> {
   if (!isLocalHost()) {
     throw new Error(t("hosted"));
   }
-  await ollama.chat({ model: modelName, messages: [], stream: false });
+  await ollama.chat({ model: modelName, messages: [], stream: false, options: { num_batch: NUM_BATCH } });
 }
 
 /**

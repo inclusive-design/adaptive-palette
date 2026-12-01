@@ -15,8 +15,8 @@ import http from "node:http";
 import { describe, expect, test } from "vitest";
 import { renderPromptLines, renderTemplate } from "../src/client/utils/PromptUtils.ts";
 import {
-  COLUMNS, ROW_COLUMNS, api, chatMessages, gpuUse, installedName, isSentenceLine, isWordLine, ollamaAssets, parseMacGpu,
-  parseNvidiaSmi, parseWindowsGpu, resultValues, spreadsheetRow, streamChat, wordMessages
+  COLUMNS, NUM_BATCH, ROW_COLUMNS, api, chatMessages, gpuUse, installedName, isSentenceLine, isWordLine, ollamaAssets,
+  parseMacGpu, parseNvidiaSmi, parseWindowsGpu, resultValues, spreadsheetRow, streamChat, wordMessages
 } from "./responseTimeTest.cjs";
 
 const config = JSON.parse(fs.readFileSync(new URL("../public/config.json", import.meta.url), "utf8"));
@@ -343,5 +343,12 @@ describe("spreadsheetRow", () => {
     expect(ROW_COLUMNS.slice(0, 8)).toEqual([
       "Computer", "GPU use", "Load (s)", "Cold total (s)", "Warm total (s)", "Prompt tok/s", "Output tok/s", "Versions"
     ]);
+  });
+});
+
+describe("NUM_BATCH", () => {
+  test("is the batch size the app sends", () => {
+    const source = fs.readFileSync(new URL("../src/client/core/OllamaApi.ts", import.meta.url), "utf8");
+    expect(source).toContain(`export const NUM_BATCH = ${NUM_BATCH};`);
   });
 });

@@ -84,6 +84,11 @@ The app loads this model when it opens and each time a message starts, so the fi
 for the load. Ollama unloads a model after 5 minutes without a request to it, and loading it takes up to about
 17 s on a computer without a GPU. Nothing is loaded when the model is not installed.
 
+Every request asks Ollama to read the prompt 80 tokens at a time, instead of its default of 512. Ollama can then
+stop a cancelled word prediction within one batch when Make Sentence is pressed, and reuse the start of a prompt it
+read for an earlier request, such as the system prompt. All requests use the same value, since a different one
+makes Ollama load the model again.
+
 ## Interaction
 
 The `Sentence` button starts this feature. It becomes available when the input area has text.
