@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/inclusive-design/adaptive-palette/compare/v0.5.0...v0.5.1) (2026-12-02)
+
+
+### Features
+
+* improve model response time (resolves [#339](https://github.com/inclusive-design/adaptive-palette/issues/339)) ([#340](https://github.com/inclusive-design/adaptive-palette/issues/340)) ([fc816b1](https://github.com/inclusive-design/adaptive-palette/commit/fc816b12e5b829153da510e224dab4a08cd29959))
+
+
+### Miscellaneous Chores
+
+* release 0.5.1 ([e0a6172](https://github.com/inclusive-design/adaptive-palette/commit/e0a617236d6760dcf5b289dac738da229b0a10e6))
+
 ## [0.5.0](https://github.com/inclusive-design/adaptive-palette/compare/v0.4.1...v0.5.0) (2026-11-26)
 
 ### Features
