@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.1](https://github.com/inclusive-design/adaptive-palette/compare/v0.5.0...v0.5.1) (2026-12-02)
+
+### Features
+
+#### Performance
+
+* Model responses are faster: the model loads when the app opens or a message starts, the Make Sentence prompt is read at load, and each sentence and predicted word shows as soon as it arrives ([#340](https://github.com/inclusive-design/adaptive-palette/issues/340)) ([fc816b1](https://github.com/inclusive-design/adaptive-palette/commit/fc816b12e5b829153da510e224dab4a08cd29959)).
+
+#### Response Time Test
+
+* The Response Time Test now covers more scenarios ([#340](https://github.com/inclusive-design/adaptive-palette/issues/340)) ([fc816b1](https://github.com/inclusive-design/adaptive-palette/commit/fc816b12e5b829153da510e224dab4a08cd29959)).
+
+### Documentation
+
+* The deployment guide has been updated ([#338](https://github.com/inclusive-design/adaptive-palette/issues/338)) ([92b0239](https://github.com/inclusive-design/adaptive-palette/commit/92b0239f6c435287af760a0480ba83026b9d5c21)).
+
 ## [0.5.0](https://github.com/inclusive-design/adaptive-palette/compare/v0.4.1...v0.5.0) (2026-11-26)
 
 ### Features
