@@ -143,7 +143,9 @@ async function queryModelWords (
   modelWordsSignal.value = { status: "working", contextKey };
   // Neither a word already in the row nor the word at the caret is suggested again.
   const excluded = [...historySuggestions.map((suggestion) => suggestion.label), ...contextLabels.slice(-1)];
-  const pick = modelWordPicker(excluded, emptySlots);
+  const { pick, report } = modelWordPicker(excluded, emptySlots);
+  // How many words are on the row, so a line that adds none doesn't redraw it.
+  let shown = 0;
   // Words are only shown while the user message on screen remains unchanged.
   const isCurrent = (): boolean => {
     const pending = modelWordsSignal.peek();
@@ -157,9 +159,10 @@ async function queryModelWords (
     if (payloads.length === emptySlots) {
       modelWordsSignal.value = { status: "ready", contextKey, payloads };
       controller.abort();
-    } else if (payloads.length > 0) {
+    } else if (payloads.length > shown) {
       modelWordsSignal.value = { status: "working", contextKey, payloads };
     }
+    shown = payloads.length;
   };
   try {
     const words = await requestModelWords(
@@ -186,6 +189,7 @@ async function queryModelWords (
         : { status: "idle" };
     }
   } finally {
+    report();
     // Forget a finished request, but only if it is still the one on record. A request that
     // settles after a newer one has started must not unregister its successor and leave it
     // uncancellable.

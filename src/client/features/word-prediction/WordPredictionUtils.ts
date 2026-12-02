@@ -295,31 +295,40 @@ function reportResolution (candidates: string[], rungs: Record<ResolutionRungTyp
   );
 }
 
+/*
+ * Turns the model's words into symbols as the reply arrives. See `modelWordPicker()`.
+ */
+type ModelWordPickerType = {
+  pick: (words: string[]) => SymbolEncodingType[],
+  report: () => void
+};
+
 /**
  * Make a picker that turns the model's words into symbols for the empty slots, in the order the
  * model wrote them. A word already on screen is dropped, and so is one with no symbol. Words are
  * shown as they arrive, and a word on screen never moves, so they are not re-ranked.
  *
- * The picker is given the words read so far each time a line of the reply arrives, and resolves
- * only the new ones.
+ * `pick` is given the words read so far each time a line of the reply arrives, and resolves only
+ * the new ones. `report` logs how the words of the whole reply were resolved; call it once, when
+ * the reply ends.
  * @param {string[]} excludedLabels - The labels not to suggest: those already in the suggestion
  *                                   row, and the last word at the caret.
  * @param {number} limit - The most payloads to return.
- * @returns {Function} - Takes the words read so far, most likely first, and returns the payloads
- *                       so far, in order. May be empty.
+ * @returns {ModelWordPickerType} - `pick` takes the words read so far, most likely first, and
+ *                                  returns the payloads so far, in order. May be empty.
  */
-export function modelWordPicker (excludedLabels: string[], limit: number): (words: string[]) => SymbolEncodingType[] {
+export function modelWordPicker (excludedLabels: string[], limit: number): ModelWordPickerType {
   const payloadByLabel = new Map<string, SymbolEncodingType>();
   loggedMessages().forEach((payloads) => payloads.forEach((payload) => {
     payloadByLabel.set(payload.label.toLowerCase(), payload);
   }));
   const excluded = new Set(excludedLabels.map((label) => label.toLowerCase()));
   const payloads: SymbolEncodingType[] = [];
+  const rungs: Record<ResolutionRungType, number> = { history: 0, exactGloss: 0, wordInGloss: 0, dropped: 0 };
+  const attempted: string[] = [];
+  const dropped: string[] = [];
   let read = 0;
-  return (words: string[]): SymbolEncodingType[] => {
-    const rungs: Record<ResolutionRungType, number> = { history: 0, exactGloss: 0, wordInGloss: 0, dropped: 0 };
-    const attempted: string[] = [];
-    const dropped: string[] = [];
+  const pick = (words: string[]): SymbolEncodingType[] => {
     // Resolving a word scans the whole Bliss vocabulary, so the words past the last slot are not resolved.
     while (read < words.length && payloads.length < limit) {
       const word = words[read];
@@ -336,11 +345,14 @@ export function modelWordPicker (excludedLabels: string[], limit: number): (word
         dropped.push(word);
       }
     }
+    return [...payloads];
+  };
+  const report = (): void => {
     if (attempted.length > 0) {
       reportResolution(attempted, rungs, dropped);
     }
-    return [...payloads];
   };
+  return { pick, report };
 }
 
 /**

@@ -11,7 +11,8 @@
  */
 
 import { vi } from "vitest";
-import { adaptivePaletteGlobals } from "../../state/GlobalData";
+import { adaptivePaletteGlobals, settingsSavedCount } from "../../state/GlobalData";
+import { makeDefaultConfig } from "../../core/Config";
 import { setTestConfig } from "../../testUtils/TestConfig";
 import { editMessage, setEditGuard } from "../../core/MessageEdit";
 import { isLocalHost, readPrompt } from "../../core/OllamaApi";
@@ -84,6 +85,20 @@ describe("ModelPreload", (): void => {
       expect(mockedReadPrompt).not.toHaveBeenCalled();
     });
 
+    test("with no model named, reads the prompt with the first model Ollama has", (): void => {
+      adaptivePaletteGlobals.models = ["other-model:7b"];
+      setTestConfig({ telegraphicTranslation: { ...SENTENCE_CONFIG, model: "" } });
+      preloadSentenceModel();
+      expect(mockedReadPrompt).toHaveBeenCalledWith("other-model:7b", "Give 2 sentences.", "");
+    });
+
+    test("reads nothing when Ollama has no model", (): void => {
+      adaptivePaletteGlobals.models = [];
+      setTestConfig({ telegraphicTranslation: { ...SENTENCE_CONFIG, model: "" } });
+      preloadSentenceModel();
+      expect(mockedReadPrompt).not.toHaveBeenCalled();
+    });
+
     test("logs a failed load instead of rejecting", async (): Promise<void> => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
       mockedReadPrompt.mockRejectedValue(new Error("not enough memory"));
@@ -114,6 +129,22 @@ describe("ModelPreload", (): void => {
       editMessage({ payloads: [], caretPosition: -1 });
       editMessage({ payloads: [symbol()], caretPosition: 0 });
       expect(mockedReadPrompt).toHaveBeenCalledTimes(3);
+    });
+
+    test("does not read it when a message starts while word prediction asks a model", (): void => {
+      setTestConfig({
+        telegraphicTranslation: SENTENCE_CONFIG,
+        wordPrediction: { ...makeDefaultConfig().wordPrediction, enableModelQuery: true }
+      });
+      stop = startModelPreload();
+      editMessage({ payloads: [symbol()], caretPosition: 0 });
+      expect(mockedReadPrompt).toHaveBeenCalledTimes(1);
+    });
+
+    test("reads it again when the settings are saved", (): void => {
+      stop = startModelPreload();
+      settingsSavedCount.value += 1;
+      expect(mockedReadPrompt).toHaveBeenCalledTimes(2);
     });
 
     test("stops reading it when stopped", (): void => {

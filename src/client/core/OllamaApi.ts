@@ -205,15 +205,18 @@ export async function queryChat (
     last = part;
     lines.forEach(onLine);
   }
+  if (!last) {
+    throw new Error(`The model "${modelName}" sent an empty reply.`);
+  }
   if (unfinished.length > 0) {
     onLine(unfinished);
   }
-  return { ...last, message: { role: "assistant", content } } as ChatResponse;
+  return { ...last, message: { role: "assistant", content } };
 }
 
 /**
  * Load a model and have it read a prompt, so a later request that starts the same way doesn't wait for either.
- * Ollama keeps a reusable copy of each prompt it reads, without about its last `NUM_BATCH` tokens, and a request
+ * Ollama keeps a reusable copy of each prompt it reads, without roughly its last `NUM_BATCH` tokens, and a request
  * that starts with the same text reads only the rest. Asks for one token of answer: only the reading is wanted.
  * Like any request, it restarts the time Ollama keeps the model loaded.
  * @param {string} modelName - The model to load.

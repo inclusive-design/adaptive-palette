@@ -311,7 +311,7 @@ describe("wordPrediction with a model answering as well", (): void => {
     });
 
     const pickedLabels = (words: string[], displayed: string[] = [], limit = 4): string[] =>
-      modelWordPicker(displayed, limit)(words).map((payload) => payload.label);
+      modelWordPicker(displayed, limit).pick(words).map((payload) => payload.label);
 
     // The user chose arrival order: a word shown as it arrives cannot move later.
     test("keeps the model's order, even when the user uses a later word more", (): void => {
@@ -328,7 +328,7 @@ describe("wordPrediction with a model answering as well", (): void => {
 
     test("resolves a model word by its gloss in the UI language", (): void => {
       languageSignal.value = "sv";
-      expect(modelWordPicker([], 4)(["äpple"])[0].userSelectedSymbolId).toBe(131);
+      expect(modelWordPicker([], 4).pick(["äpple"])[0].userSelectedSymbolId).toBe(131);
     });
 
     test("words with no symbol are left out", (): void => {
@@ -336,22 +336,39 @@ describe("wordPrediction with a model answering as well", (): void => {
     });
 
     test("given the reply so far each time, it adds the new words and keeps the ones it has", (): void => {
-      const pick = modelWordPicker([], 4);
+      const { pick } = modelWordPicker([], 4);
       expect(pick(["food"]).map((payload) => payload.label)).toEqual(["food"]);
       expect(pick(["food", "tea"]).map((payload) => payload.label)).toEqual(["food", "tea"]);
     });
 
     // The drop rate is the evidence for whether a cleverer way of matching is worth building.
     test("the session totals count every word and how it was resolved", (): void => {
-      modelWordPicker([], 4)(["music", "food", "eat", "zzzq"]);
+      const picker = modelWordPicker([], 4);
+      picker.pick(["music", "food"]);
+      picker.pick(["music", "food", "eat", "zzzq"]);
+      picker.report();
       expect(wordPredictionStats.returned).toBe(4);
       expect(wordPredictionStats.resolved).toBe(3);
       expect(wordPredictionStats.byRung)
         .toEqual({ history: 1, exactGloss: 1, wordInGloss: 1, dropped: 1 });
 
-      modelWordPicker([], 4)(["tea"]);
+      const next = modelWordPicker([], 4);
+      next.pick(["tea"]);
+      next.report();
       expect(wordPredictionStats.returned).toBe(5);
       expect(wordPredictionStats.resolved).toBe(4);
+    });
+
+    test("reports once per reply, however many lines it had", (): void => {
+      const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+      const picker = modelWordPicker([], 4);
+      picker.pick(["food"]);
+      picker.pick(["food", "tea"]);
+      expect(info).not.toHaveBeenCalled();
+      picker.report();
+      expect(info).toHaveBeenCalledTimes(1);
+      expect(info).toHaveBeenCalledWith(expect.stringContaining("2 returned, 2 resolved"));
+      info.mockRestore();
     });
   });
 

@@ -80,12 +80,16 @@ to the console.
 
 If Ollama reports no models at all, the feature is unavailable.
 
-The app loads this model when it opens and each time a message starts, and has it read the Make Sentence prompt
-with an empty message. Ollama keeps a reusable copy of what it read, so the first Make Sentence waits neither for the
+The app loads this model when it opens, each time a message starts and each time the prompt changes (settings, UI
+language, message attributes or About Me), and has it read the Make Sentence prompt with an empty message.
+Ollama keeps a reusable copy of what it read, so the first Make Sentence waits neither for the
 load nor for reading the whole prompt, only its end. Ollama unloads a model after 5 minutes without a request to it.
 On a computer without a GPU, loading it takes up to about 17 s, and reading the whole prompt about 17 s in English
 and 36 s in Swedish; a request sent meanwhile waits. Once the prompt is read, reading it again at the next message
-takes about a second. Nothing is loaded when the model is not installed.
+takes about a second. Nothing is loaded when the model is not installed. Nothing is loaded either while a message
+is being composed and word prediction asks a model: that request loads its model itself, and a preload would hold
+it up. With Ollama running one request at a time, as on a computer without a GPU, each word prediction then also
+replaces the copy of the Make Sentence prompt, so Make Sentence reads its whole prompt.
 
 Every request asks Ollama to read the prompt 80 tokens at a time, instead of its default of 512. Ollama can then
 stop a cancelled word prediction within one batch when Make Sentence is pressed, and reuse the start of a prompt it

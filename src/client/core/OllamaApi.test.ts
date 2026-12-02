@@ -294,6 +294,15 @@ describe("OllamaApi", (): void => {
       expect(lines).toEqual(["I want water.", "I would like water."]);
       expect(response.message.content).toBe("I want water.\nI would like water.");
     });
+
+    test("with onLine, rejects a stream that ends before any part", async () => {
+      mockedOllama.chat.mockResolvedValue({
+        async *[Symbol.asyncIterator] () { /* no parts */ }
+      } as unknown as OllamaChatResponse);
+
+      await expect(queryChat(mockQuery, mockModel, undefined, undefined, () => undefined))
+        .rejects.toThrow("empty reply");
+    });
   });
 
   describe("readPrompt", () => {
