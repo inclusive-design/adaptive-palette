@@ -221,7 +221,8 @@ export type ResolutionRungType = "history" | "exactGloss" | "wordInGloss" | "dro
  */
 export type ModelWordsStateType =
   | { status: "idle" }
-  | { status: "working", contextKey: string }
+  // The words that have arrived so far, if any, while the model is still writing.
+  | { status: "working", contextKey: string, payloads?: SymbolEncodingType[] }
   | { status: "ready", contextKey: string, payloads: SymbolEncodingType[] };
 
 /*

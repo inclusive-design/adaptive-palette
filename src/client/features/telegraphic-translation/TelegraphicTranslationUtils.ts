@@ -29,6 +29,14 @@ export type TranslationResultType = {
   words: Map<string, SentenceSpanType[]>
 };
 
+/**
+ * The sentences, and the words of each, in the part of the reply written so far.
+ */
+export type PartialTranslationType = {
+  sentences: string[],
+  words: Map<string, SentenceSpanType[]>
+};
+
 // The tags a word in a words line may carry, and the indicator each one calls for.
 const WORD_TAG_INDICATORS: Record<string, number> = {
   past: PAST_INDICATOR_ID,
@@ -121,33 +129,63 @@ export function parseSentenceWords (content: string): Map<string, SentenceSpanTy
 }
 
 /**
- * Ask the model to turn a telegraphic message into complete sentences.
- * @param {string} telegraphicMessage - The labels from the input area, space separated.
- * @param {AbortSignal} abortSignal - Optional signal to cancel the request when the user
- *                                edits the message the sentences were asked for.
- * @returns {Promise<TranslationResultType>}
+ * The model and the two prompts Make Sentence sends.
  */
-export async function requestSentences (telegraphicMessage: string, abortSignal?: AbortSignal): Promise<TranslationResultType> {
+export type SentencePromptType = {
+  model: string,
+  system: string,
+  user: string
+};
+
+/**
+ * The prompt Make Sentence sends for a message, in the UI language. The preload reads it with an empty message,
+ * which leaves out the message line, so a later request reuses all of it but the message.
+ * @param {string} telegraphicMessage - The labels from the input area, space separated.
+ * @returns {SentencePromptType}
+ * @throws {Error} When Make Sentence is off or has no prompt in the UI language.
+ */
+export function sentencePrompt (telegraphicMessage: string): SentencePromptType {
   const config = adaptivePaletteGlobals.config.telegraphicTranslation;
-  const language = languageSignal.value;
-  const prompts = promptsFor(config, language);
+  const prompts = promptsFor(config, languageSignal.value);
   if (!config || !prompts) {
     throw new Error(t("sentenceNotConfigured"));
   }
-  const model = pickModel(config.model);
   const values = {
     numSentences: String(config.numSentences),
     telegraphicMessage,
     attributes: attributesPromptText(),
     aboutMe: aboutMePromptText()
   };
+  return {
+    model: pickModel(config.model),
+    system: renderTemplate(prompts.systemPrompt, values),
+    user: renderPromptLines(prompts.userPrompt, values)
+  };
+}
 
-  const response = await queryChat(
-    renderPromptLines(prompts.userPrompt, values),
-    model,
-    renderTemplate(prompts.systemPrompt, values),
-    abortSignal
-  );
+/**
+ * Ask the model to turn a telegraphic message into complete sentences.
+ * @param {string} telegraphicMessage - The labels from the input area, space separated.
+ * @param {AbortSignal} abortSignal - Optional signal to cancel the request when the user
+ *                                edits the message the sentences were asked for.
+ * @param {Function} onProgress - Optional. Called with the sentences written so far each time the model finishes
+ *                                a line. The lists only grow, so what is shown never moves.
+ * @returns {Promise<TranslationResultType>}
+ */
+export async function requestSentences (
+  telegraphicMessage: string, abortSignal?: AbortSignal, onProgress?: (partial: PartialTranslationType) => void
+): Promise<TranslationResultType> {
+  const language = languageSignal.value;
+  const { model, system, user } = sentencePrompt(telegraphicMessage);
+
+  // Each line is judged on its own, so parsing the reply so far gives the start of what parsing the whole reply
+  // gives.
+  let written = "";
+  const onLine = onProgress && ((line: string): void => {
+    written += `${line}\n`;
+    onProgress({ sentences: parseSentences(written), words: parseSentenceWords(written) });
+  });
+  const response = await queryChat(user, model, system, abortSignal, onLine);
   const content = response.message.content || "";
   const sentences = parseSentences(content);
   if (sentences.length === 0) {

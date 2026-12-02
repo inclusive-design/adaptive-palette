@@ -12,7 +12,7 @@
 
 import { vi } from "vitest";
 import {
-  getModelNames, hasModel, isLocalHost, isModelRunFailure, pickModel, pullModel, queryChat
+  NUM_BATCH, getModelNames, hasModel, isLocalHost, isModelRunFailure, pickModel, pullModel, queryChat, readPrompt
 } from "./OllamaApi";
 import ollama from "ollama/browser";
 import { adaptivePaletteGlobals } from "../state/GlobalData";
@@ -190,6 +190,7 @@ describe("OllamaApi", (): void => {
         model: mockModel,
         think: false,
         stream: false,
+        options: { num_batch: NUM_BATCH },
         messages: [
           { role: "user", content: mockQuery },
         ],
@@ -206,6 +207,7 @@ describe("OllamaApi", (): void => {
         model: mockModel,
         think: false,
         stream: false,
+        options: { num_batch: NUM_BATCH },
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: mockQuery },
@@ -251,6 +253,7 @@ describe("OllamaApi", (): void => {
         model: mockModel,
         think: false,
         stream: false,
+        options: { num_batch: NUM_BATCH },
         messages: [
           { role: "user", content: mockQuery },
         ],
@@ -268,6 +271,55 @@ describe("OllamaApi", (): void => {
       );
 
       fetchSpy.mockRestore();
+    });
+
+    test("with onLine, streams the reply and passes on each line as it is finished", async () => {
+      // A reply whose chunks split a line, as Ollama's do.
+      const parts = [
+        { message: { role: "assistant", content: "I want" }, done: false },
+        { message: { role: "assistant", content: " water.\nI would" }, done: false },
+        { message: { role: "assistant", content: " like water." }, done: true }
+      ];
+      mockedOllama.chat.mockResolvedValue({
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async *[Symbol.asyncIterator] () {
+          for (const part of parts) { yield part; }
+        }
+      } as unknown as OllamaChatResponse);
+      const lines: string[] = [];
+
+      const response = await queryChat(mockQuery, mockModel, undefined, undefined, (line) => lines.push(line));
+
+      expect(mockedOllama.chat).toHaveBeenCalledWith(expect.objectContaining({ stream: true }));
+      expect(lines).toEqual(["I want water.", "I would like water."]);
+      expect(response.message.content).toBe("I want water.\nI would like water.");
+    });
+
+    test("with onLine, rejects a stream that ends before any part", async () => {
+      mockedOllama.chat.mockResolvedValue({
+        async *[Symbol.asyncIterator] () { /* no parts */ }
+      } as unknown as OllamaChatResponse);
+
+      await expect(queryChat(mockQuery, mockModel, undefined, undefined, () => undefined))
+        .rejects.toThrow("empty reply");
+    });
+  });
+
+  describe("readPrompt", () => {
+    test("sends the prompt for one token of answer, so Ollama loads the model and reads the prompt", async () => {
+      mockedOllama.chat.mockResolvedValue({ done: true } as unknown as OllamaChatResponse);
+
+      await readPrompt("llama3", "Be brief.", "Hello");
+      expect(mockedOllama.chat).toHaveBeenCalledTimes(1);
+      // The same messages and `think` as `queryChat()`, or Ollama's copy wouldn't match the real request's start. The
+      // same batch size as every other request, or Ollama would load the model again.
+      expect(mockedOllama.chat).toHaveBeenCalledWith({
+        model: "llama3",
+        messages: [{ role: "system", content: "Be brief." }, { role: "user", content: "Hello" }],
+        think: false,
+        stream: false,
+        options: { num_batch: NUM_BATCH, num_predict: 1 }
+      });
     });
   });
 

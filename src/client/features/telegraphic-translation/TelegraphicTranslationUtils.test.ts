@@ -15,7 +15,7 @@ import { adaptivePaletteGlobals } from "../../state/GlobalData";
 import { queryChat } from "../../core/OllamaApi";
 import { setTestConfig } from "../../testUtils/TestConfig";
 import {
-  parseSentences, parseSentenceWords, parseWordsLine, requestSentences
+  parseSentences, parseSentenceWords, parseWordsLine, requestSentences, sentencePrompt
 } from "./TelegraphicTranslationUtils";
 import { FUTURE_INDICATOR_ID, PAST_INDICATOR_ID, PLURAL_INDICATOR_ID } from "./BlissSentenceUtils";
 import {
@@ -127,6 +127,27 @@ describe("telegraphicTranslation", (): void => {
     });
   });
 
+  describe("sentencePrompt", (): void => {
+    test("renders the prompts for a message", (): void => {
+      setTestConfig({ telegraphicTranslation: {
+        model: "", numSentences: 2, showBlissSentence: true,
+        systemPrompt: "Give {{numSentences}} sentences.", userPrompt: "Message: {{telegraphicMessage}}"
+      } });
+      expect(sentencePrompt("me hungry")).toEqual(expect.objectContaining({
+        system: "Give 2 sentences.", user: "Message: me hungry"
+      }));
+    });
+
+    // The preload reads this, so a Make Sentence request reuses all of its prompt but the message.
+    test("leaves out the message line for an empty message", (): void => {
+      setTestConfig({ telegraphicTranslation: {
+        model: "", numSentences: 2, showBlissSentence: true,
+        systemPrompt: "Give {{numSentences}} sentences.", userPrompt: "Message: {{telegraphicMessage}}"
+      } });
+      expect(sentencePrompt("").user).toBe("");
+    });
+  });
+
   describe("requestSentences", (): void => {
 
     test("asks with the prompts for the UI language", async (): Promise<void> => {
@@ -139,7 +160,7 @@ describe("telegraphicTranslation", (): void => {
 
       const result = await requestSentences("jag hungrig");
 
-      expect(mockedQueryChat).toHaveBeenCalledWith("Message: jag hungrig", expect.any(String), "sv system", undefined);
+      expect(mockedQueryChat).toHaveBeenCalledWith("Message: jag hungrig", expect.any(String), "sv system", undefined, undefined);
       expect(result.language).toBe("sv");
     });
 
@@ -168,6 +189,7 @@ describe("telegraphicTranslation", (): void => {
         "Telegraphic message: me hungry",
         "phony-model:12b",
         "Give 3 sentences.",
+        undefined,
         undefined
       );
     });
@@ -184,7 +206,8 @@ describe("telegraphicTranslation", (): void => {
         "Telegraphic message: me hungry",
         "phony-model:12b",
         "Give 3 sentences.",
-        controller.signal
+        controller.signal,
+        undefined
       );
       // An `AbortSignal`'s state lives in prototype getters, so deep equality treats any two
       // signals as alike. Only identity proves the caller's own signal was forwarded rather

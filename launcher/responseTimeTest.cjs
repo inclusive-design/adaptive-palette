@@ -11,8 +11,9 @@
  */
 
 /*
- * Response Time Test: times the Make Sentence model call on this computer, cold and warm,
- * and prints one tab-separated line for the shared spreadsheet. See docs/ResponseTimeTest.md.
+ * Response Time Test: times the model features on this computer -- Make Sentence cold, warm and
+ * right after a symbol, and word prediction -- in three rounds, and prints one tab-separated line
+ * for the shared spreadsheet. See docs/ResponseTimeTest.md.
  */
 
 const { execFileSync, spawn } = require("node:child_process");
@@ -37,8 +38,16 @@ const MIN_FREE_GB = 12;
 const USER_OLLAMA_DIR = path.join(os.homedir(), ".ollama");
 const MADE_USER_OLLAMA_DIR = path.join(WORK_DIR, "made-user-ollama-folder");
 const OWN_USER_OLLAMA_FILES = ["id_ed25519", "id_ed25519.pub", "cache"];
-// Cold, warm 1, warm 2. Different messages: Ollama answers a repeated prompt from its cache.
-const DEFAULT_MESSAGES = ["want drink water", "go park tomorrow", "mother come home"];
+// Cold, warm 1, warm 2 and after a symbol. Different messages: Ollama answers a repeated prompt
+// from its cache. Each round sends them again, after unloading the model and its cache.
+const DEFAULT_MESSAGES = ["want drink water", "go park tomorrow", "mother come home", "sister read book"];
+// Each result is the middle of this many rounds, so one slow or fast moment does not decide it.
+const ROUNDS = 3;
+// How long the word prediction asked for after a symbol runs before Make Sentence cancels it.
+const CANCEL_AFTER_MS = 1000;
+// How many prompt tokens Ollama reads at a time. The same as `NUM_BATCH` in `src/client/core/OllamaApi.ts`,
+// which this .cjs file cannot import; a test checks they agree.
+const NUM_BATCH = 80;
 
 // The `ollama serve` this tool started, stopped when the tool exits however it exits.
 let server;
@@ -47,12 +56,15 @@ let server;
 // this order.
 const COLUMNS = [
   "OS", "CPU", "Cores", "RAM (GB)", "GPU", "VRAM (GB)", "GPU use", "Load (s)", "Cold total (s)",
-  "Warm total (s)", "Prompt tok/s", "Output tok/s", "Ollama", "Tool version"
+  "Warm total (s)", "After a symbol (s)", "First sentence (s)", "First word (s)", "Word prediction (s)",
+  "Spread (s)", "Prompt tok/s", "Output tok/s", "Ollama", "Tool version"
 ];
 
 // The spreadsheet's header row. `spreadsheetRow()` returns one cell per column, in this order.
+// Columns added later go at the end, so the rows already in the spreadsheet still line up.
 const ROW_COLUMNS = [
-  "Computer", "GPU use", "Load (s)", "Cold total (s)", "Warm total (s)", "Prompt tok/s", "Output tok/s", "Versions"
+  "Computer", "GPU use", "Load (s)", "Cold total (s)", "Warm total (s)", "Prompt tok/s", "Output tok/s", "Versions",
+  "After a symbol (s)", "First sentence (s)", "First word (s)", "Word prediction (s)", "Spread (s)"
 ];
 
 // ponytail: copies of `renderTemplate()` and `renderPromptLines()` in
@@ -75,21 +87,75 @@ function renderPromptLines (template, values) {
 }
 
 /**
- * The messages the app sends for Make Sentence in English, with no attributes and an empty
- * About Me.
+ * The messages the app sends for a feature in English, with no attributes and an empty About Me.
+ * @param {object} section - The feature's section of `config.json`.
+ * @param {object} values - The values of the prompts' other placeholders.
+ * @returns {{role: string, content: string}[]}
+ */
+function promptMessages (section, values) {
+  const english = (prompt) => (typeof prompt === "string" ? prompt : prompt.en);
+  const all = { ...values, attributes: "", aboutMe: "" };
+  return [
+    { role: "system", content: renderTemplate(english(section.systemPrompt), all) },
+    { role: "user", content: renderPromptLines(english(section.userPrompt), all) }
+  ];
+}
+
+/**
+ * The messages the app sends for Make Sentence. See `requestSentences()`.
  * @param {object} section - `telegraphicTranslation` from `config.json`.
  * @param {string} message - The telegraphic message.
  * @returns {{role: string, content: string}[]}
  */
 function chatMessages (section, message) {
-  const pick = (prompt) => (typeof prompt === "string" ? prompt : prompt.en);
-  const values = {
-    numSentences: String(section.numSentences), telegraphicMessage: message, attributes: "", aboutMe: ""
-  };
-  return [
-    { role: "system", content: renderTemplate(pick(section.systemPrompt), values) },
-    { role: "user", content: renderPromptLines(pick(section.userPrompt), values) }
-  ];
+  return promptMessages(section, { numSentences: String(section.numSentences), telegraphicMessage: message });
+}
+
+/**
+ * The messages the app sends for word prediction when no message has been saved yet: the
+ * history fills no slot, so the model is asked for twice as many words as there are slots, and
+ * at least 5. See `queryModelWords()` and `requestModelWords()`.
+ * @param {object} section - `wordPrediction` from `config.json`.
+ * @param {string} message - The message so far.
+ * @returns {{role: string, content: string}[]}
+ */
+function wordMessages (section, message) {
+  return promptMessages(section, { message, numWords: String(Math.max(5, 2 * section.numSuggestions)) });
+}
+
+// ponytail: copies of `replyLine()` in `src/client/utils/PromptUtils.ts` and of the line tests in
+// `sentenceLine()` and `parseModelWords()`, which a .cjs file cannot import.
+/**
+ * Strip a list marker ("1.", "2)", "-", "*", "•") and surrounding spaces from a reply line.
+ * @param {string} line - One line of the reply.
+ * @returns {string}
+ */
+function replyLine (line) {
+  return line.trim().replace(/^(?:\d+[.)]|[-*•])\s*/, "").trim();
+}
+
+/**
+ * Whether the app shows this line of a Make Sentence reply as a sentence: not blank, not a
+ * preamble ending in a colon, and not a Swedish words line.
+ * @param {string} line - One line of the reply.
+ * @returns {boolean}
+ */
+function isSentenceLine (line) {
+  const sentence = replyLine(line);
+  return !line.trim().startsWith(">") && sentence.length > 0 && !sentence.endsWith(":");
+}
+
+/**
+ * Whether the app reads this line of a word prediction reply as a word: not blank, not a
+ * preamble ending in a colon, and two words at most. The app still drops a word no Bliss symbol
+ * matches.
+ * @param {string} line - One line of the reply.
+ * @returns {boolean}
+ */
+function isWordLine (line) {
+  const text = replyLine(line);
+  const word = text.replace(/^["'`]+|["'`.,!?;]+$/g, "").trim();
+  return !text.endsWith(":") && word.length > 0 && word.split(/\s+/).length <= 2;
 }
 
 const oneDecimal = (number) => String(Math.round(number * 10) / 10);
@@ -195,30 +261,59 @@ function ollamaAssets (platform, arch, gpu) {
   throw new Error(`This test runs on Windows and macOS only, not ${platform}.`);
 }
 
+const average = (numbers) => numbers.reduce((sum, number) => sum + number, 0) / numbers.length;
+const middle = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
+
 /**
- * The result row's values, one per entry in `COLUMNS`.
- * @param {object} result - `specs` from `collectSpecs()`, `gpuUse`, `runs` (the three
- *                          `/api/chat` replies, cold first, or `undefined` when they
- *                          failed), `ollama` and `toolVersion`.
+ * Seconds from sending a request until the first line `isLine` accepts was complete, or until
+ * the end of the reply when it accepts none.
+ * @param {object} result - A `streamChat()` result.
+ * @param {function(string): boolean} isLine - `isSentenceLine()` or `isWordLine()`.
+ * @returns {number}
+ */
+function firstLineSeconds (result, isLine) {
+  return (result.lines.find(({ text }) => isLine(text))?.ms ?? result.ms) / 1000;
+}
+
+// The timings in column order, each read from one `measureRound()` result. The first three are
+// Ollama's own durations, as before. The rest count from sending the request, so they include
+// waiting for a cancelled one.
+const TIMINGS = [
+  ["Load", (round) => round.cold.reply.load_duration / 1e9],
+  ["Cold total", (round) => round.cold.reply.total_duration / 1e9],
+  ["Warm total", (round) => average(round.warm.map(({ reply }) => reply.total_duration / 1e9))],
+  ["After a symbol", (round) => round.afterSymbol.ms / 1000],
+  ["First sentence", (round) => average(round.warm.map((result) => firstLineSeconds(result, isSentenceLine)))],
+  ["First word", (round) => firstLineSeconds(round.words, isWordLine)],
+  ["Word prediction", (round) => round.words.ms / 1000]
+];
+
+/**
+ * The result row's values, one per entry in `COLUMNS`. Each timing and speed is the middle of
+ * the rounds; the spread is how far apart each timing's fastest and slowest rounds were.
+ * @param {object} result - `specs` from `collectSpecs()`, `gpuUse`, `rounds` (the
+ *                          `measureRound()` results, or `undefined` when they failed),
+ *                          `ollama` and `toolVersion`.
  * @returns {string[]}
  */
-function resultValues ({ specs, gpuUse: use, runs, ollama, toolVersion }) {
-  const seconds = (ns) => oneDecimal(ns / 1e9);
-  const rate = (count, ns) => count / (ns / 1e9);
-  let timings = ["failed", "failed", "failed", "failed", "failed"];
-  if (runs) {
-    const [cold, ...warm] = runs;
-    const average = (pick) => warm.reduce((sum, run) => sum + pick(run), 0) / warm.length;
-    timings = [
-      seconds(cold.load_duration),
-      seconds(cold.total_duration),
-      seconds(average((run) => run.total_duration)),
-      // The cold run reads the whole prompt; warm runs reuse the cached system prompt.
-      String(Math.round(rate(cold.prompt_eval_count, cold.prompt_eval_duration))),
-      String(Math.round(average((run) => rate(run.eval_count, run.eval_duration))))
+function resultValues ({ specs, gpuUse: use, rounds, ollama, toolVersion }) {
+  // The timings, the spread and the two speeds.
+  let measured = Array(TIMINGS.length + 3).fill("failed");
+  if (rounds) {
+    const rate = (count, ns) => count / (ns / 1e9);
+    const perRound = TIMINGS.map(([, pick]) => rounds.map(pick));
+    const spreads = TIMINGS.map(([label], index) => (
+      `${label} ${oneDecimal(Math.max(...perRound[index]) - Math.min(...perRound[index]))}`
+    ));
+    measured = [
+      ...perRound.map((seconds) => oneDecimal(middle(seconds))),
+      spreads.join(", "),
+      // The cold run always reads the whole prompt; a warm run may reuse a cached system prompt.
+      Math.round(middle(rounds.map(({ cold }) => rate(cold.reply.prompt_eval_count, cold.reply.prompt_eval_duration)))),
+      Math.round(middle(rounds.map(({ warm }) => average(warm.map(({ reply }) => rate(reply.eval_count, reply.eval_duration))))))
     ];
   }
-  return [specs.os, specs.cpu, specs.cores, specs.ram, specs.gpu, specs.vram, use, ...timings, ollama, toolVersion]
+  return [specs.os, specs.cpu, specs.cores, specs.ram, specs.gpu, specs.vram, use, ...measured, ollama, toolVersion]
     .map((value) => String(value).replace(/[\t\n]/g, " "));
 }
 
@@ -231,10 +326,13 @@ function resultValues ({ specs, gpuUse: use, runs, ollama, toolVersion }) {
  */
 function spreadsheetRow (values) {
   const computer = COLUMNS.slice(0, 6).map((column, index) => `${column}: ${values[index]}`).join("\n");
-  const [use, load, cold, warm, promptRate, outputRate, ollama, toolVersion] = values.slice(6);
+  const [
+    use, load, cold, warm, afterSymbol, firstSentence, firstWord, words, spread, promptRate, outputRate, ollama, toolVersion
+  ] = values.slice(6);
   return [
     `"${computer.replaceAll("\"", "\"\"")}"`,
-    use, load, cold, warm, promptRate, outputRate, `Ollama ${ollama}, tool ${toolVersion}`
+    use, load, cold, warm, promptRate, outputRate, `Ollama ${ollama}, tool ${toolVersion}`,
+    afterSymbol, firstSentence, firstWord, words, spread
   ].join("\t");
 }
 
@@ -300,13 +398,16 @@ function collectSpecs () {
  * @param {string} endpoint - Such as "chat".
  * @param {object} [body] - The JSON body.
  * @param {number} [timeoutMs] - Give up after this long.
+ * @param {AbortSignal} [signal] - Give up and drop the connection when it fires, as the app
+ *                                 cancels a request.
  * @returns {Promise<object>} - The JSON reply.
  */
-function api (host, endpoint, body, timeoutMs) {
+function api (host, endpoint, body, timeoutMs, signal) {
   // `node:http`, not `fetch`: with `stream: false` Ollama sends no headers until the answer is
   // done, and fetch gives up after 300 s of waiting for them.
   return new Promise((resolve, reject) => {
-    const request = http.request(`${host}/api/${endpoint}`, { method: body === undefined ? "GET" : "POST" }, (response) => {
+    const method = body === undefined ? "GET" : "POST";
+    const request = http.request(`${host}/api/${endpoint}`, { method, signal }, (response) => {
       let text = "";
       response.setEncoding("utf8");
       response.on("data", (chunk) => {
@@ -332,6 +433,65 @@ function api (host, endpoint, body, timeoutMs) {
       request.setTimeout(timeoutMs, () => request.destroy(new Error("Ollama did not answer in time.")));
     }
     request.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+/**
+ * Send a chat request with `stream: true`, and time the reply: when each line of the answer
+ * was complete, and when the reply ended, in ms from sending the request.
+ * @param {string} host - Such as "http://127.0.0.1:11434".
+ * @param {object} body - The `/api/chat` body, without `stream`.
+ * @returns {Promise<{reply: object, lines: {text: string, ms: number}[], ms: number}>} - `reply`
+ *     is Ollama's last chunk, which carries the durations.
+ */
+function streamChat (host, body) {
+  return new Promise((resolve, reject) => {
+    const start = performance.now();
+    const lines = [];
+    // The end of the reply that is not a whole chunk yet, and the answer's unfinished line.
+    let unread = "";
+    let line = "";
+    const request = http.request(`${host}/api/chat`, { method: "POST" }, (response) => {
+      const read = (chunk, ms) => {
+        if (chunk.trim() === "") {
+          return;
+        }
+        let reply;
+        try {
+          reply = JSON.parse(chunk);
+        } catch {
+          reject(new Error(`Ollama answered ${response.statusCode} with something other than JSON.`));
+          return;
+        }
+        if (reply.error) {
+          reject(new Error(reply.error));
+          return;
+        }
+        const parts = (line + (reply.message?.content ?? "")).split("\n");
+        line = parts.pop();
+        lines.push(...parts.map((text) => ({ text, ms })));
+        if (reply.done) {
+          lines.push({ text: line, ms });
+          resolve({ reply, lines, ms });
+        }
+      };
+      response.setEncoding("utf8");
+      response.on("data", (data) => {
+        const ms = performance.now() - start;
+        const chunks = (unread + data).split("\n");
+        unread = chunks.pop();
+        chunks.forEach((chunk) => read(chunk, ms));
+      });
+      response.on("error", reject);
+      response.on("end", () => {
+        // An error reply is one chunk with no line break after it.
+        read(unread, performance.now() - start);
+        // Does nothing once the last chunk has resolved the promise.
+        reject(new Error(`Ollama answered ${response.statusCode} and stopped before the end.`));
+      });
+    });
+    request.on("error", reject);
+    request.end(JSON.stringify({ ...body, stream: true }));
   });
 }
 
@@ -521,18 +681,60 @@ async function ask (question) {
   return answer;
 }
 
+/**
+ * One round of requests, as the app sends them, starting with the model unloaded:
+ * 1. Make Sentence, which loads the model first
+ * 2. Make Sentence twice more, with the model loaded
+ * 3. Make Sentence right after a symbol: the word prediction asked for after that symbol is
+ *    cancelled after `CANCEL_AFTER_MS`, as pressing Make Sentence does
+ * 4. Word prediction, with the model loaded
+ * @param {string} host - The Ollama to ask.
+ * @param {object} config - `config.json`. Word prediction uses the Make Sentence model too; the
+ *                          tests check `config.json` agrees.
+ * @param {string[]} messages - The cold, warm 1, warm 2 and after-a-symbol messages. Word
+ *                              prediction asks about the cold one.
+ * @returns {Promise<{cold: object, warm: object[], afterSymbol: object, words: object}>} - Each
+ *     a `streamChat()` result, `warm` two of them.
+ */
+async function measureRound (host, config, messages) {
+  const sentences = config.telegraphicTranslation;
+  const { model } = sentences;
+  const [coldMessage, warmMessage1, warmMessage2, afterSymbolMessage] = messages;
+  const timed = async (label, chat) => {
+    process.stdout.write(`  ${label}... `);
+    const result = await streamChat(host, { model, messages: chat, think: false, options: { num_batch: NUM_BATCH } });
+    console.log(`${(result.ms / 1000).toFixed(1)} s, ${result.reply.prompt_eval_count} prompt tokens`);
+    return result;
+  };
+  await api(host, "generate", { model, keep_alive: 0 });
+  const cold = await timed("Make Sentence, loading the model first", chatMessages(sentences, coldMessage));
+  const warm = [
+    await timed("Make Sentence", chatMessages(sentences, warmMessage1)),
+    await timed("Make Sentence", chatMessages(sentences, warmMessage2))
+  ];
+  // Streamed, like the app's own request. A computer that answers in time has nothing to cancel.
+  const cancelled = {
+    model, messages: wordMessages(config.wordPrediction, afterSymbolMessage), think: false, stream: true,
+    options: { num_batch: NUM_BATCH }
+  };
+  await api(host, "chat", cancelled, undefined, AbortSignal.timeout(CANCEL_AFTER_MS)).catch(() => {});
+  const afterSymbol = await timed("Make Sentence right after a symbol", chatMessages(sentences, afterSymbolMessage));
+  const words = await timed("Word prediction", wordMessages(config.wordPrediction, coldMessage));
+  return { cold, warm, afterSymbol, words };
+}
+
 const read = (file) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
 
 async function main () {
-  const section = read("public/config.json").telegraphicTranslation;
-  const model = section.model;
+  const config = read("public/config.json");
+  const { model } = config.telegraphicTranslation;
   const toolVersion = read("package.json").version;
   // Replaceable on the command line, for comparing with the app's own labels.
-  const given = process.argv.length >= 5 ? process.argv.slice(2, 5) : [];
-  if (given.length === 0 && process.argv.length > 2) {
-    console.log("Give three messages (cold, warm 1, warm 2) or none. Using the defaults.");
+  const given = process.argv.slice(2);
+  if (given.length > 0 && given.length !== DEFAULT_MESSAGES.length) {
+    console.log("Give four messages (cold, warm 1, warm 2, after a symbol) or none. Using the defaults.");
   }
-  const messages = given.length ? given : DEFAULT_MESSAGES;
+  const messages = given.length === DEFAULT_MESSAGES.length ? given : DEFAULT_MESSAGES;
 
   console.log("Adaptive Palette response time test\n");
   console.log("Reading this computer's specs...");
@@ -551,26 +753,22 @@ async function main () {
     await pull(ollama.host, model);
   }
 
-  let runs;
+  let rounds;
   let use = "unknown";
   try {
-    await api(ollama.host, "generate", { model, keep_alive: 0 });
-    runs = [];
-    for (const [index, message] of messages.entries()) {
-      console.log(index === 0 ? "Cold run (loads the model first)..." : `Warm run ${index}...`);
-      // Exactly what the app's `queryChat()` sends.
-      const run = await api(ollama.host, "chat", { model, messages: chatMessages(section, message), think: false, stream: false });
-      console.log(`  ${(run.total_duration / 1e9).toFixed(1)} s, ${run.prompt_eval_count} prompt tokens`);
-      runs.push(run);
+    rounds = [];
+    for (let round = 1; round <= ROUNDS; round++) {
+      console.log(`Round ${round} of ${ROUNDS}`);
+      rounds.push(await measureRound(ollama.host, config, messages));
     }
     use = gpuUse(await api(ollama.host, "ps"), model);
   } catch (error) {
-    runs = undefined;
+    rounds = undefined;
     console.log(`\nThe model could not answer: ${error.message}`);
   }
 
-  const values = resultValues({ specs, gpuUse: use, runs, ollama: ollama.label, toolVersion });
-  console.log("\nResults\n");
+  const values = resultValues({ specs, gpuUse: use, rounds, ollama: ollama.label, toolVersion });
+  console.log(`\nResults, each the middle of ${ROUNDS} rounds\n`);
   COLUMNS.forEach((column, index) => console.log(`  ${column}: ${values[index]}`));
   const row = spreadsheetRow(values);
   if (copyToClipboard(row)) {
@@ -630,8 +828,8 @@ function ownsUserOllamaDir () {
 }
 
 module.exports = {
-  COLUMNS, ROW_COLUMNS, chatMessages, gpuUse, installedName, ollamaAssets, parseMacGpu, parseNvidiaSmi, parseWindowsGpu,
-  resultValues, spreadsheetRow
+  COLUMNS, NUM_BATCH, ROW_COLUMNS, api, chatMessages, gpuUse, installedName, isSentenceLine, isWordLine,
+  ollamaAssets, parseMacGpu, parseNvidiaSmi, parseWindowsGpu, resultValues, spreadsheetRow, streamChat, wordMessages
 };
 
 if (require.main === module) {

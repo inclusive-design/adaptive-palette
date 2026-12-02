@@ -43,16 +43,6 @@ export const SEED_STARTERS: { label: string, composition: SymbolCompositionType 
 // How much of the message before the caret is matched against history, widest context first.
 const CONTEXT_LENGTHS = [2, 1];
 
-// How much a word's overall use in the user's history counts against the model's own ranking
-// of it. The two weights sum to 1.
-const W_HISTORY = 0.4;
-const W_MODEL = 1 - W_HISTORY;
-
-// How fast a model word's score falls with its position in the reply: 1st = 1.0, 2nd = 0.9,
-// and so on to a floor of 0. A plain chat reply carries no probabilities, so rank stands in
-// for them.
-const MODEL_RANK_DECAY = 0.1;
-
 /*
  * How often a label was used, and the position of its most recent use. Recency breaks ties
  * between labels used the same number of times.
@@ -305,65 +295,64 @@ function reportResolution (candidates: string[], rungs: Record<ResolutionRungTyp
   );
 }
 
+/*
+ * Turns the model's words into symbols as the reply arrives. See `modelWordPicker()`.
+ */
+type ModelWordPickerType = {
+  pick: (words: string[]) => SymbolEncodingType[],
+  report: () => void
+};
+
 /**
- * Order the model's words and turn them into symbols to append to the suggestion row.
+ * Make a picker that turns the model's words into symbols for the empty slots, in the order the
+ * model wrote them. A word already on screen is dropped, and so is one with no symbol. Words are
+ * shown as they arrive, and a word on screen never moves, so they are not re-ranked.
  *
- * A word already on screen is dropped rather than scored. What is left is scored by how far up
- * the model's reply it came and by how much the user uses that word in history, so a word the
- * user uses often outranks one the model merely liked better. Words with no symbol drop out.
- * @param {string[]} words - The words from the reply, most likely first.
+ * `pick` is given the words read so far each time a line of the reply arrives, and resolves only
+ * the new ones. `report` logs how the words of the whole reply were resolved; call it once, when
+ * the reply ends.
  * @param {string[]} excludedLabels - The labels not to suggest: those already in the suggestion
  *                                   row, and the last word at the caret.
  * @param {number} limit - The most payloads to return.
- * @returns {SymbolEncodingType[]} - The payloads, best first. May be empty.
+ * @returns {ModelWordPickerType} - `pick` takes the words read so far, most likely first, and
+ *                                  returns the payloads so far, in order. May be empty.
  */
-export function rankModelWords (words: string[], excludedLabels: string[], limit: number): SymbolEncodingType[] {
-  const messages = loggedMessages();
+export function modelWordPicker (excludedLabels: string[], limit: number): ModelWordPickerType {
   const payloadByLabel = new Map<string, SymbolEncodingType>();
-  const counts = new Map<string, number>();
-  messages.forEach((payloads) => payloads.forEach((payload) => {
-    const label = payload.label.toLowerCase();
-    payloadByLabel.set(label, payload);
-    counts.set(label, (counts.get(label) ?? 0) + 1);
+  loggedMessages().forEach((payloads) => payloads.forEach((payload) => {
+    payloadByLabel.set(payload.label.toLowerCase(), payload);
   }));
-
   const excluded = new Set(excludedLabels.map((label) => label.toLowerCase()));
-  const candidates = words.filter((word) => !excluded.has(word));
-  // Normalizing over the candidates alone is what makes `P_history` comparable with the
-  // model's rank score.
-  const historyTotal = candidates.reduce((total, word) => total + (counts.get(word) ?? 0), 0);
-
-  const scored = candidates.map((word, index) => ({
-    word,
-    index,
-    score: W_HISTORY * (historyTotal === 0 ? 0 : (counts.get(word) ?? 0) / historyTotal) +
-      W_MODEL * Math.max(0, 1 - MODEL_RANK_DECAY * index)
-  }));
-  // Words far enough down the reply all score 0 from the model, so the reply's own order
-  // settles the ties between them.
-  scored.sort((first, second) => second.score - first.score || first.index - second.index);
-
-  const rungs: Record<ResolutionRungType, number> = { history: 0, exactGloss: 0, wordInGloss: 0, dropped: 0 };
-  const dropped: string[] = [];
   const payloads: SymbolEncodingType[] = [];
-  // Resolving a word scans the whole Bliss vocabulary, so the words past the last slot are
-  // thrown away.
+  const rungs: Record<ResolutionRungType, number> = { history: 0, exactGloss: 0, wordInGloss: 0, dropped: 0 };
   const attempted: string[] = [];
-  for (const { word } of scored) {
-    if (payloads.length === limit) {
-      break;
+  const dropped: string[] = [];
+  let read = 0;
+  const pick = (words: string[]): SymbolEncodingType[] => {
+    // Resolving a word scans the whole Bliss vocabulary, so the words past the last slot are not resolved.
+    while (read < words.length && payloads.length < limit) {
+      const word = words[read];
+      read += 1;
+      if (excluded.has(word)) {
+        continue;
+      }
+      attempted.push(word);
+      const { payload, rung } = resolveWordPayload(word, payloadByLabel, languageSignal.value);
+      rungs[rung] += 1;
+      if (payload) {
+        payloads.push(payload);
+      } else {
+        dropped.push(word);
+      }
     }
-    attempted.push(word);
-    const { payload, rung } = resolveWordPayload(word, payloadByLabel, languageSignal.value);
-    rungs[rung] += 1;
-    if (payload) {
-      payloads.push(payload);
-    } else {
-      dropped.push(word);
+    return [...payloads];
+  };
+  const report = (): void => {
+    if (attempted.length > 0) {
+      reportResolution(attempted, rungs, dropped);
     }
-  }
-  reportResolution(attempted, rungs, dropped);
-  return payloads;
+  };
+  return { pick, report };
 }
 
 /**
@@ -372,9 +361,13 @@ export function rankModelWords (words: string[], excludedLabels: string[], limit
  * @param {number} numWords - How many words to ask for.
  * @param {AbortSignal} abortSignal - Optional signal to cancel the request when the user
  *                                changes the message the words were asked for.
+ * @param {Function} onWords - Optional. Called with the words read so far, most likely first,
+ *                             each time the model finishes a line.
  * @returns {Promise<string[]>} - The parsed words, most likely first. May be empty.
  */
-export async function requestModelWords (message: string, numWords: number, abortSignal?: AbortSignal): Promise<string[]> {
+export async function requestModelWords (
+  message: string, numWords: number, abortSignal?: AbortSignal, onWords?: (words: string[]) => void
+): Promise<string[]> {
   const config = adaptivePaletteGlobals.config.wordPrediction;
   const prompts = promptsFor(config, languageSignal.value);
   if (!config.enableModelQuery || !prompts) {
@@ -384,12 +377,20 @@ export async function requestModelWords (message: string, numWords: number, abor
   const values = {
     message, numWords: String(numWords), attributes: attributesPromptText(), aboutMe: aboutMePromptText()
   };
+  // Each line is judged on its own, so parsing the reply so far gives the start of what parsing
+  // the whole reply gives.
+  let written = "";
+  const onLine = onWords && ((line: string): void => {
+    written += `${line}\n`;
+    onWords(parseModelWords(written));
+  });
   const response = await queryChat(
     // Line-per-field: an empty `attributes` or `aboutMe` drops its line.
     renderPromptLines(prompts.userPrompt, values),
     model,
     renderTemplate(prompts.systemPrompt, values),
-    abortSignal
+    abortSignal,
+    onLine
   );
   const content = response.message.content || "";
   return parseModelWords(content);

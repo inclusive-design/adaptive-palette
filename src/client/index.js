@@ -29,6 +29,7 @@ import { SymbolEntryToolbar } from "./components/SymbolEntryToolbar";
 import { MessageAttributesBar } from "./features/message-attributes/MessageAttributesBar";
 import { FirstRunSetup } from "./features/setup/FirstRunSetup";
 import { followSwitchScanningSetting } from "./features/switch-scanning/SwitchScanning";
+import { startModelPreload } from "./features/telegraphic-translation/ModelPreload";
 import { languageSignal, t } from "./i18n/I18n";
 
 // Initialize any globals used elsewhere in the code.
@@ -112,6 +113,10 @@ window.addEventListener("keydown", (event) => {
 // Two-switch scanning, while the user has it turned on. Off, nothing listens, so keyboard
 // access is unchanged.
 followSwitchScanningSetting();
+
+// Load the Make Sentence model now and when a message starts, so the first Make Sentence doesn't
+// wait for it. Runs for the life of the page, so its stop function is not kept.
+startModelPreload();
 
 /**
  * @param {string} id

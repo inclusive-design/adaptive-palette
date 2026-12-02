@@ -22,7 +22,7 @@ import {
   adaptivePaletteGlobals, changeEncodingContents, finishedMessageSignal, settingsSavedCount
 } from "../../state/GlobalData";
 import { messageText } from "../../core/MessageLog";
-import { isModelTierActive, predictNext, rankModelWords, requestModelWords } from "./WordPredictionUtils";
+import { isModelTierActive, predictNext, modelWordPicker, requestModelWords } from "./WordPredictionUtils";
 import { hasPendingLabel } from "../../core/SymbolLabelUtils";
 import { attributesPromptText } from "../message-attributes/MessageAttributesState";
 import type { ModelWordsStateType, SymbolEncodingType } from "../../index.d";
@@ -119,8 +119,10 @@ export function cancelModelQuery (): void {
 }
 
 /**
- * Ask the model for words to fill the slots the history left empty, and publish them to
- * `modelWordsSignal`. Does nothing when the history filled every slot.
+ * Ask the model for words to fill the slots the history left empty, and publish each to
+ * `modelWordsSignal` as soon as it is written. Once every empty slot has a word, the request is
+ * cancelled, so the model stops writing words no one will see. Does nothing when the history
+ * filled every slot.
  * @param {string} contextKey - The message and attributes the words are being asked for.
  * @param {string} messageSoFar - The message text to ask the model about.
  * @param {string[]} labels - The labels up to the caret, as `predictNext()` takes them.
@@ -139,31 +141,55 @@ async function queryModelWords (
   const controller = new AbortController();
   activeAbort = controller;
   modelWordsSignal.value = { status: "working", contextKey };
-  try {
-    const words = await requestModelWords(
-      messageSoFar, Math.max(MIN_WORDS_REQUESTED, 2 * emptySlots), controller.signal
-    );
-    // Words are only shown while the user message on screen remains unchanged.
+  // Neither a word already in the row nor the word at the caret is suggested again.
+  const excluded = [...historySuggestions.map((suggestion) => suggestion.label), ...contextLabels.slice(-1)];
+  const { pick, report } = modelWordPicker(excluded, emptySlots);
+  // How many words are on the row, so a line that adds none doesn't redraw it.
+  let shown = 0;
+  // Words are only shown while the user message on screen remains unchanged.
+  const isCurrent = (): boolean => {
     const pending = modelWordsSignal.peek();
-    if (controller.signal.aborted || pending.status !== "working" || pending.contextKey !== contextKey) {
+    return !controller.signal.aborted && pending.status === "working" && pending.contextKey === contextKey;
+  };
+  const showWords = (words: string[]): void => {
+    if (!isCurrent()) {
       return;
     }
-    // Neither a word already in the row nor the word at the caret is suggested again.
-    const excluded = [...historySuggestions.map((suggestion) => suggestion.label), ...contextLabels.slice(-1)];
-    const payloads = rankModelWords(words, excluded, emptySlots);
+    const payloads = pick(words);
+    if (payloads.length === emptySlots) {
+      modelWordsSignal.value = { status: "ready", contextKey, payloads };
+      controller.abort();
+    } else if (payloads.length > shown) {
+      modelWordsSignal.value = { status: "working", contextKey, payloads };
+    }
+    shown = payloads.length;
+  };
+  try {
+    const words = await requestModelWords(
+      messageSoFar, Math.max(MIN_WORDS_REQUESTED, 2 * emptySlots), controller.signal, showWords
+    );
+    if (!isCurrent()) {
+      return;
+    }
+    const payloads = pick(words);
     modelWordsSignal.value = payloads.length === 0
       ? { status: "idle" }
       : { status: "ready", contextKey, payloads };
   } catch (error) {
-    // The user changing the message aborts the request. That is normal use, not a failure.
+    // The user changing the message aborts the request, and so does filling every slot. That is
+    // normal use, not a failure.
     if (!controller.signal.aborted) {
       console.error(`Could not get word suggestions: ${String(error)}`);
     }
     const pending = modelWordsSignal.peek();
     if (pending.status === "working" && pending.contextKey === contextKey) {
-      modelWordsSignal.value = { status: "idle" };
+      // The words already on the row stay.
+      modelWordsSignal.value = pending.payloads && pending.payloads.length > 0
+        ? { status: "ready", contextKey, payloads: pending.payloads }
+        : { status: "idle" };
     }
   } finally {
+    report();
     // Forget a finished request, but only if it is still the one on record. A request that
     // settles after a newer one has started must not unregister its successor and leave it
     // uncancellable.

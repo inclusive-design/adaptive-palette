@@ -80,6 +80,22 @@ to the console.
 
 If Ollama reports no models at all, the feature is unavailable.
 
+The app loads this model when it opens, each time a message starts and each time the prompt changes (settings, UI
+language, message attributes or About Me), and has it read the Make Sentence prompt with an empty message.
+Ollama keeps a reusable copy of what it read, so the first Make Sentence waits neither for the
+load nor for reading the whole prompt, only its end. Ollama unloads a model after 5 minutes without a request to it.
+On a computer without a GPU, loading it takes up to about 17 s, and reading the whole prompt about 17 s in English
+and 36 s in Swedish; a request sent meanwhile waits. Once the prompt is read, reading it again at the next message
+takes about a second. Nothing is loaded when the model is not installed. Nothing is loaded either while a message
+is being composed and word prediction asks a model: that request loads its model itself, and a preload would hold
+it up. With Ollama running one request at a time, as on a computer without a GPU, each word prediction then also
+replaces the copy of the Make Sentence prompt, so Make Sentence reads its whole prompt.
+
+Every request asks Ollama to read the prompt 80 tokens at a time, instead of its default of 512. Ollama can then
+stop a cancelled word prediction within one batch when Make Sentence is pressed, and reuse the start of a prompt it
+read for an earlier request, such as the system prompt. All requests use the same value, since a different one
+makes Ollama load the model again.
+
 ## Interaction
 
 The `Sentence` button starts this feature. It becomes available when the input area has text.
@@ -114,7 +130,8 @@ under the layer are inert: Tab, switch scanning and screen readers skip them. Th
 From top to bottom, the layer holds:
 
 1. A header: "Choose a sentence", the status line, and **Edit message**.
-2. One slot per sentence asked for. A sentence that has not arrived yet leaves its slot empty.
+2. One slot per sentence asked for. Each sentence fills its slot as soon as the model has written it; one that has
+   not arrived yet leaves its slot empty.
    `numSentences` is at most 3. A sentence whose Bliss row does not fit its slot shows its text
    only, cut off after 2 lines; a screen reader still reads all of it.
 3. The typing area: a text field, **Speak** and **✓ Done**. Typing does not wait for the model.
@@ -129,6 +146,9 @@ The sentence area can be in one of four states:
    - Announces `⏳ Making sentences…` in a live region, or `⏳ Making more sentences…` when a recalled
      sentence is already showing.
    - Shows any recalled sentence in the first slot.
+   - Shows each of the model's sentences as soon as it is written, below the ones already there. In a language
+     whose Bliss row comes from the model's words line, the sentence shows as text first and its Bliss row
+     appears when the words line arrives.
 
 3. **Choices**
    - Displays one button per sentence: a recalled one first if there is one, followed by the model's
@@ -136,7 +156,7 @@ The sentence area can be in one of four states:
 
 4. **Error**
    - Announces `⚠ Could not make sentences. Try again.`
-   - Any recalled sentence and the typing area stay usable.
+   - The sentences already shown and the typing area stay usable.
 
 **Edit message** closes the layer and keeps the message and its attributes. **✓ Done** closes it and
 clears them.

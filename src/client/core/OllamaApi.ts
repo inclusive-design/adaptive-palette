@@ -10,7 +10,7 @@
  * https://github.com/inclusive-design/adaptive-palette/blob/main/LICENSE
  */
 
-import type { ChatResponse} from "ollama/browser";
+import type { ChatResponse, Message } from "ollama/browser";
 import ollama, { Ollama } from "ollama/browser";
 import { t } from "../i18n/I18n";
 import { adaptivePaletteGlobals } from "../state/GlobalData";
@@ -117,6 +117,18 @@ export function isModelRunFailure (error: unknown): boolean {
 }
 
 /**
+ * How many prompt tokens Ollama reads at a time. Ollama checks for a cancelled request, and saves a copy of the
+ * prompt read so far for the next request to reuse, only between batches. With its default of 512, a cancelled
+ * word prediction is read to the end before the next request starts, and a new message reads the whole system
+ * prompt again.
+ *
+ * Every request sends the same value, since a different one makes Ollama load the model again. `gemma4` doesn't
+ * load below about 70, because its image reader needs that many tokens in one batch. Copied in
+ * `launcher/responseTimeTest.cjs`.
+ */
+export const NUM_BATCH = 80;
+
+/**
  * The client a request should go through.
  *
  * Ollama's own abort only covers streaming requests, so a cancellable request gets its own
@@ -132,6 +144,21 @@ function clientFor (abortSignal?: AbortSignal): Ollama {
 }
 
 /**
+ * The messages of a chat request: the system prompt, unless it is empty, then the query.
+ * @param {string} query - The user message.
+ * @param {string} systemPrompt - Optional system prompt.
+ * @returns {Message[]}
+ */
+function chatMessages (query: string, systemPrompt?: string): Message[] {
+  const messages: Message[] = [];
+  if (systemPrompt && systemPrompt.length !== 0) {
+    messages.push({ role: "system", content: systemPrompt });
+  }
+  messages.push({ role: "user", content: query });
+  return messages;
+}
+
+/**
  * Send a query, and optionally a system prompt, to the Ollama `chat()` service, and return the
  * whole reply.
  * @param {String} query        - The prompt string to query the service.
@@ -144,23 +171,67 @@ function clientFor (abortSignal?: AbortSignal): Ollama {
  *                                Rejects with a `DOMException` named `"AbortError"` when
  *                                the signal fires; callers that cancel deliberately should
  *                                not treat that as a failure.
+ * @param {Function} onLine     - Optional. Called with each line of the reply as soon as the
+ *                                model has written it, the last one included. With it, the
+ *                                reply is streamed.
  * @return {Promise<ChatResponse>} - The reply.
  */
-export async function queryChat (query: string, modelName: string, systemPrompt?: string, abortSignal?: AbortSignal): Promise<ChatResponse> {
+export async function queryChat (
+  query: string, modelName: string, systemPrompt?: string, abortSignal?: AbortSignal,
+  onLine?: (line: string) => void
+): Promise<ChatResponse> {
   // The last check before a request leaves the page: a hosted page never reaches Ollama, even
   // when a caller forgets its own check.
   if (!isLocalHost()) {
     throw new Error(t("hosted"));
   }
-  const messages = [];
-  if (systemPrompt && systemPrompt.length !== 0) {
-    messages.push({ role: "system", content: systemPrompt });
-  }
-  messages.push({ role: "user", content: query });
+  const messages = chatMessages(query, systemPrompt);
 
   // No `keep_alive`: Ollama's default, or the user's `OLLAMA_KEEP_ALIVE`, keeps the model loaded
   // between requests.
-  return await clientFor(abortSignal).chat({ model: modelName, messages, think: false, stream: false });
+  const request = { model: modelName, messages, think: false, options: { num_batch: NUM_BATCH } };
+  const client = clientFor(abortSignal);
+  if (!onLine) {
+    return await client.chat({ ...request, stream: false });
+  }
+  let content = "";
+  // The part of the reply after its last line break: a line still being written.
+  let unfinished = "";
+  let last: ChatResponse | undefined;
+  for await (const part of await client.chat({ ...request, stream: true })) {
+    const lines = (unfinished + part.message.content).split("\n");
+    unfinished = lines.pop() ?? "";
+    content += part.message.content;
+    last = part;
+    lines.forEach(onLine);
+  }
+  if (!last) {
+    throw new Error(`The model "${modelName}" sent an empty reply.`);
+  }
+  if (unfinished.length > 0) {
+    onLine(unfinished);
+  }
+  return { ...last, message: { role: "assistant", content } };
+}
+
+/**
+ * Load a model and have it read a prompt, so a later request that starts the same way doesn't wait for either.
+ * Ollama keeps a reusable copy of each prompt it reads, without roughly its last `NUM_BATCH` tokens, and a request
+ * that starts with the same text reads only the rest. Asks for one token of answer: only the reading is wanted.
+ * Like any request, it restarts the time Ollama keeps the model loaded.
+ * @param {string} modelName - The model to load.
+ * @param {string} systemPrompt - The system prompt, as the later request will send it.
+ * @param {string} query - The user message, as far as the later request will share it.
+ * @returns {Promise<void>} - Resolves when the prompt is read.
+ */
+export async function readPrompt (modelName: string, systemPrompt: string, query: string): Promise<void> {
+  if (!isLocalHost()) {
+    throw new Error(t("hosted"));
+  }
+  await ollama.chat({
+    model: modelName, messages: chatMessages(query, systemPrompt), think: false, stream: false,
+    options: { num_batch: NUM_BATCH, num_predict: 1 }
+  });
 }
 
 /**

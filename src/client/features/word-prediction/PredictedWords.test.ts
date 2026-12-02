@@ -203,6 +203,19 @@ describe("PredictedWords", (): void => {
       });
     });
 
+    test("a word written while the model is still working fills the first empty slot", async (): Promise<void> => {
+      setMessage("I", "want");
+      const { container } = render(html`<${PredictedWords} id=${CELL_ID} options=${CELL_OPTIONS} />`);
+
+      modelWordsSignal.value = { status: "working", contextKey: "I want", payloads: modelWords("food") };
+
+      await waitFor(() => expect(container.querySelectorAll(".predictedWordWaiting")).toHaveLength(2));
+      const suggestions = screen.getByRole("group", { name: en.predictedWords });
+      const labels = [...suggestions.querySelectorAll("button")].map((button) => button.textContent);
+      expect(labels[0]).toContain("juice");
+      expect(labels[1]).toContain("food");
+    });
+
     test("the status text is in the live region, which is never shown", async (): Promise<void> => {
       setMessage("I", "want");
       render(html`<${PredictedWords} id=${CELL_ID} options=${CELL_OPTIONS} />`);
