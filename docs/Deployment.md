@@ -29,8 +29,8 @@ Ollama runs the word suggestions, the sentence choices and the label lookup. Eve
 in Adaptive Palette works without it, so you can skip this step if you don't want the AI
 features.
 
-Download Ollama from [ollama.com/download](https://ollama.com/download) and run the
-installer. Start it once it is installed, and leave it running.
+On [ollama.com/download](https://ollama.com/download), choose **Download manually** and run
+the installer. Start it once it is installed, and leave it running.
 
 ## 2. Install Adaptive Palette
 

@@ -27,6 +27,15 @@ const comma = part(",", COMMA_ID);
 
 describe("wordComposition()", (): void => {
 
+  test("drops each part's head marker", (): void => {
+    expect(wordComposition([part("swimming", [653, "^", "/", 695]), part("export", [491, "^", "/", 356])], false))
+      .toEqual([653, "/", 695, "/", 491, "/", 356]);
+  });
+
+  test("drops a grammatical indicator's code option along with it", (): void => {
+    expect(wordComposition([part("others", [2115, ";", 99, ":", -1])], false)).toEqual([2115]);
+  });
+
   test("joins the parts' characters a quarter space apart", (): void => {
     expect(wordComposition([woman, giving, knowledge], false)).toEqual([710, "/", 949, "/", 412]);
   });
@@ -63,6 +72,11 @@ describe("wordComposition()", (): void => {
 });
 
 describe("splitPart()", (): void => {
+
+  test("a character drops its head marker", (): void => {
+    expect(splitPart(part("export", [491, "^", "/", 356]), "en").map((piece) => piece.composition))
+      .toEqual([491, 356]);
+  });
 
   test("breaks a word into its characters, each labelled with its first meaning", (): void => {
     expect(splitPart(part("teacher", 2559), "en")).toEqual([

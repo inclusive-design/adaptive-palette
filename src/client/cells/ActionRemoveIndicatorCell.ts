@@ -61,16 +61,13 @@ export function ActionRemoveIndicatorCell (props: ActionIndicatorCodeCellPropsTy
     // must be removed along with it. Malformed hand-authored palette JSON
     // could place an indicator with no preceding ";" -- guard rather than
     // blindly consuming one extra element.
+    // The indicator's code option, as ":", -1, goes with it.
     const hasSeparator = indicatorIndex > 0 && newCompositionArr[indicatorIndex - 1] === ";";
-    newComposition = hasSeparator
-      ? [
-        ...newCompositionArr.slice(0, indicatorIndex - 1),
-        ...newCompositionArr.slice(indicatorIndex + 1)
-      ]
-      : [
-        ...newCompositionArr.slice(0, indicatorIndex),
-        ...newCompositionArr.slice(indicatorIndex + 1)
-      ];
+    const end = indicatorIndex + (newCompositionArr[indicatorIndex + 1] === ":" ? 3 : 1);
+    newComposition = [
+      ...newCompositionArr.slice(0, hasSeparator ? indicatorIndex - 1 : indicatorIndex),
+      ...newCompositionArr.slice(end)
+    ];
     // The label comes from the symbol's parts. Without the indicator, that is the modifiers'
     // text joined to the base label, or the model's word for them.
     const edited = relabel({

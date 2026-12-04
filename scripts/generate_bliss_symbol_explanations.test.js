@@ -12,7 +12,7 @@
 
 import { expect, test } from "vitest";
 import {
-  cleanSwedishGloss, parseCsv, swedishGlossesById, withSwedishGloss
+  buildComposition, cleanSwedishGloss, parseCsv, swedishGlossesById, withSwedishGloss
 } from "./generate_bliss_symbol_explanations.js";
 
 test("parseCsv reads quoted fields with commas and doubled quotes", () => {
@@ -43,4 +43,12 @@ test("withSwedishGloss puts glossSv after gloss, and adds none without a match",
   );
   expect(withSwedishGloss({ id: 7, gloss: "apostrophe", isCharacter: true }, swedish))
     .not.toHaveProperty("glossSv");
+});
+
+test("buildComposition keeps a head marker and a code option as tokens after the id", () => {
+  const lookupMap = new Map([427, 490, 86, 99, 2115].map(id => [id, { id, isChar: true, gloss: "" }]));
+  expect(buildComposition({ id: 1288, isChar: false, gloss: "", spellingCode: "B490/B427;B86^" }, lookupMap))
+    .toEqual([490, "/", 427, ";", 86, "^"]);
+  expect(buildComposition({ id: 5519, isChar: false, gloss: "", spellingCode: "B2115;B99:-1" }, lookupMap))
+    .toEqual([2115, ";", 99, ":", -1]);
 });

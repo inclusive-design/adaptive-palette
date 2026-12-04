@@ -226,10 +226,8 @@ input area, and modal dialogs.
 ## Attribution
 
 The following data file is adapted from [Blissary.com](https://blissary.com), which builds upon the work
-of [Blissymbolics Communication International (BCI)](https://blissymbolics.org).
-
-In accordance with the ShareAlike clause, this adapted file is also licensed under
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/):
+of [Blissymbolics Communication International (BCI)](https://blissymbolics.org). It is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
 
 - [`public/data/bliss_symbol_explanations.json`](./public/data/bliss_symbol_explanations.json)
 

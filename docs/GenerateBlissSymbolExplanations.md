@@ -11,13 +11,13 @@ The script rewrites only the `data` array of the output file. Its `license` and 
 sections are preserved, so changes there -- such as the `bci-av` source URL when a new symbol set
 is released -- are edited by hand.
 
-Known expected data gaps from the current dataset dated on 2026-08-27 (use as a baseline for comparison):
+Known expected data gaps from the current dataset dated on 2026-12-03 (use as a baseline for comparison):
 
-- 11 items missing `bciAvId` (ids: 5844, 5995, 6435, 6436, 6437, 6438, 6439, 6440, 6441, 6442, 6444)
+- 12 items missing `bciAvId` (ids: 5844, 5995, 6435, 6436, 6437, 6438, 6439, 6440, 6441, 6442, 6444,
+  6579)
 - 1 item missing `explanation` (id: 6330)
-- 19 items with no Swedish gloss (`glossSv`): the 11 above, 7 whose BCI-AV Swedish cell is
-  empty (ids: 7, 8, 6284, 6285, 6359, 6403, 6443), and id 6451, whose Swedish cell holds only a `"`
-  with no word. The app shows their English gloss instead.
+- 17 items with no Swedish gloss (`glossSv`): the 12 above, and 5 whose BCI-AV Swedish cell is
+  empty (ids: 7, 8, 6359, 6403, 6443). The app shows their English gloss instead.
 
 ## Prerequisites
 
@@ -26,23 +26,20 @@ Known expected data gaps from the current dataset dated on 2026-08-27 (use as a 
 
 ## Steps
 
-### Step 1 — Download the input file
+### Step 1 — Get the input files
 
-Download the source dictionary from
-[Google Drive](https://drive.google.com/file/d/1UyhCDYeEe-OzgM7aWWCpBoEog9H9D5RL/view?usp=drive_link).
-
-Save it locally, for example at `scripts/data/bliss_dictionary_<date>.json`. When a new symbol set is
-released, an updated version of this file will be shared.
-
-Also get the BCI-AV word list from Blissymbolics Communication International (the `bci-av`
-source in the output file's `attribution`) as a CSV file. It needs a `BCI-AV#` column and a
-`Swedish` column. Save it locally, for example at `docs/design/BCI-AV.csv`.
+1. Get the source dictionary, a JSON file shared when a new symbol set is released. Save it
+   locally, for example at `docs/design/<date>.json`.
+2. Get the BCI-AV word list with Swedish glosses from Blissymbolics Communication International
+   (the `bci-av` source in the output file's `attribution`). It comes as an `.ods` spreadsheet.
+3. Save its first sheet as CSV (in LibreOffice: File → Save As → Text CSV), for example at
+   `docs/design/BCI-AV.csv`. It needs the `BCI-AV#` and `Swedish` columns.
 
 ### Step 2 — Run the script
 
 ```bash
 node scripts/generate_bliss_symbol_explanations.js \
-  <path/to/bliss_dictionary_<date>.json> \
+  <path/to/<date>.json> \
   public/data/bliss_symbol_explanations.json \
   [path/to/BCI-AV.csv] [--verbose]
 ```
@@ -51,7 +48,7 @@ Example:
 
 ```bash
 node scripts/generate_bliss_symbol_explanations.js \
-  scripts/data/bliss_dictionary_20260827.json \
+  docs/design/2026-12-03.json \
   public/data/bliss_symbol_explanations.json \
   docs/design/BCI-AV.csv
 ```
@@ -75,9 +72,9 @@ The script prints a report after completion. Check it before committing the outp
 - `Null Required Field Report` — an item has a null `id`, `gloss`, or `isChar`. A null `isChar`
   still defaults to `false`; a null `id` or `gloss` is written through as-is and needs a fix in
   the source data
-- `Missing Code Report` — composed symbol (`isChar=false`) has no `code` field
+- `Missing Code Report` — composed symbol (`isChar=false`) has no `spellingCode` field
 - `Missing ID Reference Report` — a symbol references an ID that does not exist in the dataset
-- `Non-Character Reference Report` — a symbol's `code` references an item that is not a base character
+- `Non-Character Reference Report` — a symbol's `spellingCode` references an item that is not a base character
 
 **Always-visible warnings** — notable data gaps, shown by default:
 
@@ -112,13 +109,12 @@ Root structure:
 | `id` | number | Required | Unique numeric ID (primary key) |
 | `isChar` | boolean | Required | `true` = base character; `false` = composed word |
 | `gloss` | string | Required | English label(s) for the symbol |
-| `code` | string | Required for composed symbols | Composition code — `B`-prefixed numeric IDs joined by `/` or `;`, e.g. `B206/B1021/B710` |
+| `spellingCode` | string | Required for composed symbols | Composition code — `B`-prefixed numeric IDs joined by `/` or `;`, e.g. `B206/B1021/B710`. An ID may end in a head marker (`B86^`) or a code option (`B99:-1`) |
 | `bciAvId` | number | Processed, optional | BCI-AV database ID; passed to output, warned if missing |
 | `pos` | string | Processed, optional | Part of speech (e.g. `noun`, `verb`); passed to output, warned if missing |
 | `explanation` | string | Processed, optional | Semantic explanation; passed to output, warned if missing |
 | `isIndicator` | boolean | Processed, optional | `true` on indicator symbols; passed to output only when `true` |
 | `filename` | string | Not used | SVG filename — present in source data, not read by the script |
-| `isWord` | boolean | Not used | Present on composed words — not read by the script |
 | `derivationParts` | array | Not used | Sub-component metadata — present in source data, not read by the script |
 | `isPrimitive`, `isDualForm`, `isModified`, `isSequenced`, `isSuperimposed`, `isCombined`, `isNonPreferred` | boolean | Not used | Classification flags in the source data — not read by the script |
 
@@ -131,7 +127,7 @@ Example — a base character (`isChar: true`):
   "filename": "exclamation_mark",
   "isChar": true,
   "pos": "expression",
-  "code": "VL6:0,8;DOT:0,16",
+  "spellingCode": "B1",
   "bciAvId": 8483,
   "explanation": "punctuation mark - 1. used as punctuation in symbol sentences; ...",
   "derivationParts": []
@@ -147,15 +143,14 @@ Example — a composed word (`isChar: false`):
   "filename": "abortion_(induced)",
   "isChar": false,
   "pos": "noun",
-  "code": "B206/B1021/B710",
+  "spellingCode": "B206/B1021/B710",
   "bciAvId": 12323,
   "explanation": "to cause + miscarriage,abortion (spontaneous)",
-  "isWord": true,
   "derivationParts": [
     {
       "id": "B206",
       "type": "CODE",
-      "code": "RT8E:0,8",
+      "code": "B206",
       "gloss": "cause",
       "bciAvId": 13134
     },
@@ -187,7 +182,11 @@ object per symbol. Only `data` is written by the script.
 | `isIndicator` | boolean | Source has it | `true` on indicator symbols; the key is omitted otherwise |
 | `composition` | array | `isCharacter` is `false` | Flat array of base character IDs and separators |
 
-`composition` is a flat array of numeric base-character IDs and separator strings (`"/"` or `";"`).
+`composition` is a flat array of numeric base-character IDs and strings: separators (`"/"` or `";"`),
+a head marker (`"^"`) after the ID it belongs to, and special codes such as kerning (`"AK:0"`) or
+letters (`"Xa"`, `"XDEU"`). A code option after an ID is `":"` and a number: `B99:-1` becomes
+`99, ":", -1`. For example, `B490/B427;B86^` becomes
+`[490, "/", 427, ";", 86, "^"]`.
 The script resolves composed symbols recursively until only base characters remain.
 
 Example output for a base character:

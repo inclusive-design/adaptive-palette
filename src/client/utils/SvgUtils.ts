@@ -56,8 +56,11 @@ export const COMBINE_MARKER_ID = 233;
  * Handled Tokens:
  * - Symbol IDs: "B" followed by digits (e.g., "B123"). These are parsed into numbers.
  * - Kerning Codes: "AK:" or "RK:" followed by digits/negatives (e.g., "AK:-10"). Kept as strings.
- * - Letter Codes: "X" followed by any Unicode letter (e.g., "XA", "Xα"). Kept as strings.
+ * - Letter Codes: "X" followed by one or more Unicode letters (e.g., "XA", "Xα", "XDEU"). Kept as strings.
  * - Separators: "/", "//", ";", and ";;". Kept as strings.
+ * - Head marker: "^" after a symbol ID (e.g., "B86^") marks the head character. Kept as a string.
+ * - Code option: ":" and a number after a symbol ID (e.g., "B99:-1"). Becomes ":" and the
+ *   number: "B99:-1" gives [99, ":", -1].
  * 
  * Validation:
  * The string must be entirely composed of valid tokens. If the string is empty, 
@@ -74,41 +77,48 @@ export function bstrToComposition(bstr: string): SymbolCompositionType {
     return [];
   }
 
+  // One token. A head marker and a code option belong to the "B<id>" before them. A letter code
+  // stops before a "B<digits>" or kerning code that follows it, as in "XaB12".
+  const TOKEN = String.raw`\/\/|\/|;;|;|[AR]K:-?\d+|X(?:(?!B\d|[AR]K:)\p{L})+|B\d+\^?(?::-?\d+)?`;
+
   // VALIDATOR: Asserts the ENTIRE string (^ to $) is composed of 1 or more valid tokens.
-  const VALIDATOR = /^(?:\/\/|\/|;;|;|[AR]K:-?\d+|X\p{L}|B\d+)+$/u;
-  
   // If there are any unrecognized characters (like "asdffr"), it fails validation.
-  if (!VALIDATOR.test(bstr)) {
+  if (!new RegExp(`^(?:${TOKEN})+$`, "u").test(bstr)) {
     return [];
   }
 
   // TOKENIZER: Extracts the valid tokens sequentially.
-  const TOKENIZER = /\/\/|\/|;;|;|[AR]K:-?\d+|X\p{L}|B\d+/gu;
-  const tokens = bstr.match(TOKENIZER) || [];
+  const tokens = bstr.match(new RegExp(TOKEN, "gu")) || [];
 
-  return tokens.map((token) => {
-    // If the token matches the strict "B<digits>" pattern, strip "B" and parse as integer
-    if (/^B\d+$/.test(token)) {
-      return parseInt(token.slice(1), 10);
+  return tokens.flatMap((token) => {
+    // "B<id>", with its head marker or code option: "B99:-1" gives [99, ":", -1]
+    const symbol = /^B(\d+)(\^)?(?::(-?\d+))?$/.exec(token);
+    if (symbol) {
+      const [, id, head, option] = symbol;
+      return [
+        parseInt(id, 10),
+        ...(head ? ["^"] : []),
+        ...(option === undefined ? [] : [":", parseInt(option, 10)])
+      ];
     }
-    
-    // Otherwise, keep the token as a string (Kern codes, Letter codes, and Separators)
-    return token;
+
+    // Otherwise, keep the token as a string (Kern codes, Letter codes and Separators)
+    return [token];
   });
 }
 
 /**
  * Convert the given `SymbolCompositionType` to a SVG builder code string.  Each
- * ID integer is converted to `"B<id>"`. String separators are
- * kept as-is.
+ * ID integer is converted to `"B<id>"`, except a code option's number after ":",
+ * which is written as it is. String separators are kept as-is.
  * @param {SymbolCompositionType} id - The SymbolCompositionType to convert (IDs).
  * @return {String} - The concatenation of the builder codes and separators,
  *                    e.g., "B106/B12".
  */
 export function compositionToBstr (id: SymbolCompositionType): string {
-  const toToken = (item: number | string): string => {
-    if (typeof item !== "number") {
-      return item;
+  const toToken = (item: number | string, index: number, items: (number | string)[]): string => {
+    if (typeof item !== "number" || isOptionValue(items, index)) {
+      return String(item);
     }
     // A composite (word) expands to its own composition, which holds characters only. A
     // character, or an unknown id, uses the builder's "B<id>" code.
@@ -118,10 +128,21 @@ export function compositionToBstr (id: SymbolCompositionType): string {
       : "B" + item;
   };
 
-  if (typeof id === "number") {
-    return toToken(id);
-  }
-  return id.map(toToken).join("");
+  const bstr = typeof id === "number" ? toToken(id, 0, [id]) : id.map(toToken).join("");
+  // Words joined together each bring their own head marker. The builder takes one head only, so
+  // with more than one it is left to choose.
+  return (bstr.match(/\^/g) || []).length > 1 ? bstr.replaceAll("^", "") : bstr;
+}
+
+/**
+ * Whether the item at this index is a code option's number, as -1 in [99, ":", -1], and not a
+ * symbol id.
+ * @param {(number|string)[]} items - A composition.
+ * @param {number} index - The item's index.
+ * @return {boolean}
+ */
+export function isOptionValue (items: (number|string)[], index: number): boolean {
+  return items[index - 1] === ":";
 }
 
 /*
@@ -152,7 +173,7 @@ export function findIndicators (id: SymbolCompositionType): number[] {
   const positions: number[] = [];
   if (id.constructor === Array) {
     id.forEach((item, index) => {
-      if (typeof item === "number" && isIndicator(item)) {
+      if (typeof item === "number" && isIndicator(item) && !isOptionValue(id, index)) {
         positions.push(index);
       }
     });

@@ -67,8 +67,11 @@ export function ActionIndicatorCell (props: ActionIndicatorCodeCellPropsType): V
           ...newComposition.slice(classifierIndex+1)
         ];
       }
-      indicatorPositions.forEach((position) => {
-        (newComposition as (string|number)[])[position] = indicatorId;
+      // Replace from the right, so a removed code option does not move the positions still to do.
+      // The old indicator's code option, as ":", -1, goes with it.
+      [...indicatorPositions].reverse().forEach((position) => {
+        const composition = newComposition as (string|number)[];
+        composition.splice(position, composition[position + 1] === ":" ? 3 : 1, indicatorId);
       });
     }
     // The composition is a single identifier, not an svg builder array.

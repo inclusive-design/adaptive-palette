@@ -198,6 +198,16 @@ describe("ActionRemoveIndicatorCell", (): void => {
     expect(restored.userSelectedSymbolId).toBe(382);
   });
 
+  test("removes the indicator's code option along with it", async (): Promise<void> => {
+    changeEncodingContents.value = {
+      payloads: [{ label: "others", composition: [2115, ";", 99, ":", -1], userSelectedSymbolId: 2115, modifierInfo: [] }],
+      caretPosition: 0
+    };
+    renderCell(ActionRemoveIndicatorCell, TEST_CELL_ID, testCell.options);
+    fireEvent.click(await screen.findByRole("button", {name: testCell.options.label}));
+    expect(changeEncodingContents.value.payloads[0].composition).toEqual([2115]);
+  });
+
   test("keeps the modifiers, joined to the base label", async (): Promise<void> => {
     changeEncodingContents.value = {
       payloads: [blissWordIndicatorThenModifier],

@@ -129,6 +129,12 @@ describe("ActionIndicatorCell", (): void => {
     expect(button).toHaveAttribute("aria-disabled", "true");
   });
 
+  test("the replaced indicator's code option goes with it", async (): Promise<void> => {
+    setMessage({ label: "others", composition: [2115, ";", 81, ":", -1], userSelectedSymbolId: 2115, modifierInfo: [] });
+    fireEvent.click(await renderButton());
+    await waitFor(() => expect(symbol().composition).toStrictEqual([2115, ";", 99]));
+  });
+
   test("An indicator lands on the base symbol after a multi-symbol prefix modifier", async (): Promise<void> => {
     changeEncodingContents.value = {
       payloads: [{

@@ -17,13 +17,16 @@
 import type { BlissSymbolEntry, ContentSignalDataType, SymbolCompositionType, SymbolEncodingType } from "../../index.d";
 import type { Language } from "../../i18n/I18n";
 import { adaptivePaletteGlobals } from "../../state/GlobalData";
-import { COMBINE_MARKER_ID, SEMANTIC_INDICATORS, findSymbolById, glossFor, isIndicator } from "../../utils/SvgUtils";
+import { COMBINE_MARKER_ID, SEMANTIC_INDICATORS, findSymbolById, glossFor, isIndicator, isOptionValue } from "../../utils/SvgUtils";
 import { AUTO_COMMA_PART, isWordPart, normalizeComposition } from "../../utils/SymbolEncodingUtils";
 
 type TokenType = string | number;
 
 // A kerning code moves one character against the next. It carries no meaning.
 const KERNING = /^[AR]K:/;
+
+// The head marker, as in [491, "^", "/", 356]. A new word or a lone character has no head of its own.
+const HEAD_MARKER = "^";
 
 const isOverlay = (token: TokenType | undefined): boolean => token === ";" || token === ";;";
 
@@ -57,29 +60,36 @@ export function firstGloss (gloss: string): string {
  */
 function expandComposition (composition: SymbolCompositionType): TokenType[] {
   const tokens = typeof composition === "number" ? [composition] : composition;
-  return tokens.flatMap((token) => {
-    const entry = typeof token === "number" ? findSymbolById(token) : undefined;
+  return tokens.flatMap((token, index) => {
+    const entry = typeof token === "number" && !isOptionValue(tokens, index) ? findSymbolById(token) : undefined;
     return entry && !entry.isCharacter && Array.isArray(entry.composition) ? entry.composition : [token];
   });
 }
 
 /**
  * Drop the grammatical indicators, such as action, plural and past, with the `;` or `;;` before
- * each. A semantic one, the thing or abstract indicator, stays (Fundamental Rules of Blissymbolics
+ * each and any code option after, as ":", -1. A semantic one, the thing or abstract indicator, stays (Fundamental Rules of Blissymbolics
  * §7.0; see docs/ComposeWords.md).
  * @param {TokenType[]} tokens - Characters and separators.
  * @returns {TokenType[]}
  */
 function withoutGrammaticalIndicators (tokens: TokenType[]): TokenType[] {
-  return tokens.filter((token, index) =>
-    !(isOverlay(token) && isGrammaticalIndicator(tokens[index + 1])) &&
-    !(isGrammaticalIndicator(token) && isOverlay(tokens[index - 1])));
+  const kept: TokenType[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    if (isOverlay(tokens[index]) && isGrammaticalIndicator(tokens[index + 1])) {
+      index += tokens[index + 2] === ":" ? 3 : 1;
+    } else {
+      kept.push(tokens[index]);
+    }
+  }
+  return kept;
 }
 
 /**
  * The composition of the word built from these parts: characters a quarter space apart, a full
  * space where a space part is, and a combine marker at each end when `combine` is on. A space at
- * either end adds nothing, and nor does a part with no symbol, such as a picture.
+ * either end adds nothing, and nor does a part with no symbol, such as a picture. The parts'
+ * head markers are dropped.
  * @param {SymbolEncodingType[]} parts - The word's parts, in order.
  * @param {boolean} combine - Whether the combine marker is on.
  * @returns {TokenType[]} - Empty when no part has a symbol.
@@ -98,7 +108,8 @@ export function wordComposition (parts: SymbolEncodingType[], combine: boolean):
     if (tokens.length > 0) {
       tokens.push(spaced ? "//" : "/");
     }
-    tokens.push(...withoutGrammaticalIndicators(expandComposition(part.composition)));
+    tokens.push(...withoutGrammaticalIndicators(expandComposition(part.composition))
+      .filter((token) => token !== HEAD_MARKER));
     spaced = false;
   }
   return combine && tokens.length > 0
@@ -141,7 +152,7 @@ export function removeAutoCommas ({ payloads, caretPosition }: ContentSignalData
 /**
  * A part's characters, each a part of its own labelled with its first meaning. A character keeps
  * the indicators written on it. Kerning codes are dropped, since the characters may not stay
- * side by side.
+ * side by side, and so are head markers.
  * @param {SymbolEncodingType} part - The part to break up.
  * @param {Language} language - The language of the labels.
  * @returns {SymbolEncodingType[]} - One part for a single character; the part itself for a picture.
@@ -154,7 +165,7 @@ export function splitPart (part: SymbolEncodingType, language: Language): Symbol
   for (const token of expandComposition(part.composition)) {
     if (token === "/" || token === "//") {
       groups.push([]);
-    } else if (!(typeof token === "string" && KERNING.test(token))) {
+    } else if (token !== HEAD_MARKER && !(typeof token === "string" && KERNING.test(token))) {
       groups[groups.length - 1].push(token);
     }
   }

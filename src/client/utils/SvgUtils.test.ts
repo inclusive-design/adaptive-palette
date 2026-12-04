@@ -96,6 +96,40 @@ describe("SvgUtils", (): void => {
     expect(bstrToComposition(hasAkKerningBStr)).toEqual(hasAkKerningComposition);
   });
 
+  test("bstrToComposition() keeps a head marker as its own token", (): void => {
+    expect(bstrToComposition("B490/B427;B86^")).toEqual([490, "/", 427, ";", 86, "^"]);
+  });
+
+  test("bstrToComposition() reads a multi-letter code and a code option", (): void => {
+    expect(bstrToComposition("B243/XDEU")).toEqual([243, "/", "XDEU"]);
+    expect(bstrToComposition("B2115;B99:-1")).toEqual([2115, ";", 99, ":", -1]);
+  });
+
+  test("bstrToComposition() keeps a letter code from swallowing the code after it", (): void => {
+    expect(bstrToComposition("XaB12")).toEqual(["Xa", 12]);
+    expect(bstrToComposition("B12/XaRK:-2")).toEqual([12, "/", "Xa", "RK:-2"]);
+    expect(bstrToComposition("XPetter")).toEqual(["XPetter"]);
+  });
+
+  test("bstrToComposition() rejects a head marker or code option with no symbol before it", (): void => {
+    expect(bstrToComposition("^")).toEqual([]);
+    expect(bstrToComposition("B12/:5")).toEqual([]);
+  });
+
+  test("compositionToBstr() drops the head markers when there is more than one", (): void => {
+    expect(compositionToBstr([653, "^", "/", 695])).toBe("B653^/B695");
+    expect(compositionToBstr([653, "^", "/", 695, "/", 491, "^", "/", 356])).toBe("B653/B695/B491/B356");
+  });
+
+  test("findIndicators() skips a code option's number", (): void => {
+    expect(findIndicators([2115, ";", 99, ":", 85])).toEqual([2]);
+  });
+
+  test("compositionToBstr() writes a code option's number without \"B\"", (): void => {
+    expect(compositionToBstr([2115, ";", 99, ":", -1])).toBe("B2115;B99:-1");
+    expect(compositionToBstr([99, ":", 3])).toBe("B99:3");
+  });
+
   test("bstrToComposition() returns an empty array for unparsable input", (): void => {
     expect(bstrToComposition("asdffr;B1214343")).toEqual([]);
     expect(bstrToComposition("")).toEqual([]);
