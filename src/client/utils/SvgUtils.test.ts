@@ -105,6 +105,26 @@ describe("SvgUtils", (): void => {
     expect(bstrToComposition("B2115;B99:-1")).toEqual([2115, ";", 99, ":", -1]);
   });
 
+  test("bstrToComposition() keeps a letter code from swallowing the code after it", (): void => {
+    expect(bstrToComposition("XaB12")).toEqual(["Xa", 12]);
+    expect(bstrToComposition("B12/XaRK:-2")).toEqual([12, "/", "Xa", "RK:-2"]);
+    expect(bstrToComposition("XPetter")).toEqual(["XPetter"]);
+  });
+
+  test("bstrToComposition() rejects a head marker or code option with no symbol before it", (): void => {
+    expect(bstrToComposition("^")).toEqual([]);
+    expect(bstrToComposition("B12/:5")).toEqual([]);
+  });
+
+  test("compositionToBstr() drops the head markers when there is more than one", (): void => {
+    expect(compositionToBstr([653, "^", "/", 695])).toBe("B653^/B695");
+    expect(compositionToBstr([653, "^", "/", 695, "/", 491, "^", "/", 356])).toBe("B653/B695/B491/B356");
+  });
+
+  test("findIndicators() skips a code option's number", (): void => {
+    expect(findIndicators([2115, ";", 99, ":", 85])).toEqual([2]);
+  });
+
   test("compositionToBstr() writes a code option's number without \"B\"", (): void => {
     expect(compositionToBstr([2115, ";", 99, ":", -1])).toBe("B2115;B99:-1");
     expect(compositionToBstr([99, ":", 3])).toBe("B99:3");
