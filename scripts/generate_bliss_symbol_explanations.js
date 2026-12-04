@@ -3,7 +3,7 @@
  * node generate_bliss_symbol_explanations.js <inputFile.json> <outputFile.json> [bciAv.csv] [--verbose]
  *
  * Example:
- * node generate_bliss_symbol_explanations.js data/bliss_dictionary_20260827.json ../public/data/bliss_symbol_explanations.json ../docs/design/BCI-AV.csv
+ * node generate_bliss_symbol_explanations.js ../docs/design/2026-12-03.json ../public/data/bliss_symbol_explanations.json ../docs/design/BCI-AV.csv
  *
  * This script processes a JSON file containing linguistic derivation data and
  * maps it into a new hierarchical structure used by this project. The original
@@ -14,12 +14,13 @@
  * Operations:
  * 1. Field Mapping: Maps specified fields (e.g., `id` -> `id`, `bciAvId` -> `bciAvId`,
  *     `isChar` -> `isCharacter`, `gloss` -> `gloss`, `explanation` -> `explanation`,
- *     `isIndicator` -> `isIndicator` (kept only when true), `code` -> parses the code
+ *     `isIndicator` -> `isIndicator` (kept only when true), `spellingCode` -> parses the code
  *     into `composition`).
  *    1.1 Fallback for missing `isChar`: defaults to `false`.
- * 2. Composition Generation: Parses `item.code` directly for non-character items
+ * 2. Composition Generation: Parses `item.spellingCode` directly for non-character items
  *    (`isChar === false`) — `B`-prefixed IDs are resolved to character IDs.
- *    Separators (`/` and `;`) are preserved as strings.
+ *    Separators (`/` and `;`) are preserved as strings. A head marker (`B86^`) or code option
+ *    (`B99:-1`) follows the id as tokens of its own: `86, "^"` or `99, ":", -1`.
  * 3. Swedish gloss: with a BCI-AV CSV file, each item whose `bciAvId` has a Swedish entry
  *    gets `glossSv`, cleaned like `gloss` (underscores to spaces, ", " between senses).
  *
@@ -44,7 +45,7 @@ import fs from "fs";
  *   explanation?: string,
  *   pos?: string,
  *   isIndicator?: boolean,
- *   code?: string
+ *   spellingCode?: string
  * }} BlissItem
  */
 
@@ -219,7 +220,7 @@ function buildLookupMap(data) {
 }
 
 /**
- * Parse the `code` field of a non-character item to build its composition array.
+ * Parse the `spellingCode` field of a non-character item to build its composition array.
  * - `B`-prefixed segments are resolved to character IDs using the lookup map.
  * - Separators (`/` and `;`) are preserved as strings in the composition array.
  * - Logs errors for missing code, missing ID references, and non-character references.
@@ -227,13 +228,13 @@ function buildLookupMap(data) {
  * @param {Map<number, BlissItem>} lookupMap
  * @returns {(string | number)[]}
  */
-function buildComposition(item, lookupMap) {
-  if (!item.code) {
-    errors.missingCode.add(`Error: ID ${item.id} has isChar=false but no code.`);
+export function buildComposition(item, lookupMap) {
+  if (!item.spellingCode) {
+    errors.missingCode.add(`Error: ID ${item.id} has isChar=false but no spellingCode.`);
     return [];
   }
 
-  const parts = item.code.split(/([/;])/);
+  const parts = item.spellingCode.split(/([/;])/);
   /** @type {(string | number)[]} */
   const composition = [];
 
@@ -246,7 +247,9 @@ function buildComposition(item, lookupMap) {
     const trimmedPart = part.trim();
     if (!trimmedPart) continue;
 
-    const match = trimmedPart.match(/^B(\d+)$/);
+    // "B86^" marks the word's head character; "B99:-1" gives the character a code option.
+    // The marker, or the option's ":" and number, follow the id as tokens of their own.
+    const match = trimmedPart.match(/^B(\d+)(\^|:-?\d+)?$/);
     if (match) {
       const refId = parseInt(match[1], 10);
       const refItem = lookupMap.get(refId);
@@ -259,6 +262,8 @@ function buildComposition(item, lookupMap) {
         continue;
       }
       composition.push(refItem.id);
+      if (match[2] === "^") composition.push("^");
+      else if (match[2]) composition.push(":", Number(match[2].slice(1)));
     } else {
       verboseWarnings.specialCodeSegment.add(`Warning: ID ${item.id} has special code segment "${trimmedPart}".`);
       composition.push(trimmedPart);

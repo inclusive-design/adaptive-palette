@@ -56,8 +56,11 @@ export const COMBINE_MARKER_ID = 233;
  * Handled Tokens:
  * - Symbol IDs: "B" followed by digits (e.g., "B123"). These are parsed into numbers.
  * - Kerning Codes: "AK:" or "RK:" followed by digits/negatives (e.g., "AK:-10"). Kept as strings.
- * - Letter Codes: "X" followed by any Unicode letter (e.g., "XA", "Xα"). Kept as strings.
+ * - Letter Codes: "X" followed by one or more Unicode letters (e.g., "XA", "Xα", "XDEU"). Kept as strings.
  * - Separators: "/", "//", ";", and ";;". Kept as strings.
+ * - Head marker: "^" after a symbol ID (e.g., "B86^") marks the head character. Kept as a string.
+ * - Code option: ":" and a number after a symbol ID (e.g., "B99:-1"). Becomes ":" and the
+ *   number: "B99:-1" gives [99, ":", -1].
  * 
  * Validation:
  * The string must be entirely composed of valid tokens. If the string is empty, 
@@ -75,7 +78,7 @@ export function bstrToComposition(bstr: string): SymbolCompositionType {
   }
 
   // VALIDATOR: Asserts the ENTIRE string (^ to $) is composed of 1 or more valid tokens.
-  const VALIDATOR = /^(?:\/\/|\/|;;|;|[AR]K:-?\d+|X\p{L}|B\d+)+$/u;
+  const VALIDATOR = /^(?:\/\/|\/|;;|;|[AR]K:-?\d+|X\p{L}+|B\d+|\^|:-?\d+)+$/u;
   
   // If there are any unrecognized characters (like "asdffr"), it fails validation.
   if (!VALIDATOR.test(bstr)) {
@@ -83,32 +86,36 @@ export function bstrToComposition(bstr: string): SymbolCompositionType {
   }
 
   // TOKENIZER: Extracts the valid tokens sequentially.
-  const TOKENIZER = /\/\/|\/|;;|;|[AR]K:-?\d+|X\p{L}|B\d+/gu;
+  const TOKENIZER = /\/\/|\/|;;|;|[AR]K:-?\d+|X\p{L}+|B\d+|\^|:-?\d+/gu;
   const tokens = bstr.match(TOKENIZER) || [];
 
-  return tokens.map((token) => {
+  return tokens.flatMap((token) => {
     // If the token matches the strict "B<digits>" pattern, strip "B" and parse as integer
     if (/^B\d+$/.test(token)) {
-      return parseInt(token.slice(1), 10);
+      return [parseInt(token.slice(1), 10)];
     }
-    
-    // Otherwise, keep the token as a string (Kern codes, Letter codes, and Separators)
-    return token;
+    // A code option, ":-1", becomes ":" and its number
+    if (token.startsWith(":")) {
+      return [":", parseInt(token.slice(1), 10)];
+    }
+
+    // Otherwise, keep the token as a string (Kern codes, Letter codes, head markers and Separators)
+    return [token];
   });
 }
 
 /**
  * Convert the given `SymbolCompositionType` to a SVG builder code string.  Each
- * ID integer is converted to `"B<id>"`. String separators are
- * kept as-is.
+ * ID integer is converted to `"B<id>"`, except a code option's number after ":",
+ * which is written as it is. String separators are kept as-is.
  * @param {SymbolCompositionType} id - The SymbolCompositionType to convert (IDs).
  * @return {String} - The concatenation of the builder codes and separators,
  *                    e.g., "B106/B12".
  */
 export function compositionToBstr (id: SymbolCompositionType): string {
-  const toToken = (item: number | string): string => {
-    if (typeof item !== "number") {
-      return item;
+  const toToken = (item: number | string, index: number, items: (number | string)[]): string => {
+    if (typeof item !== "number" || items[index - 1] === ":") {
+      return String(item);
     }
     // A composite (word) expands to its own composition, which holds characters only. A
     // character, or an unknown id, uses the builder's "B<id>" code.
@@ -119,7 +126,7 @@ export function compositionToBstr (id: SymbolCompositionType): string {
   };
 
   if (typeof id === "number") {
-    return toToken(id);
+    return toToken(id, 0, [id]);
   }
   return id.map(toToken).join("");
 }

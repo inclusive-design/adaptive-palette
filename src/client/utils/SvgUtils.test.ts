@@ -96,6 +96,20 @@ describe("SvgUtils", (): void => {
     expect(bstrToComposition(hasAkKerningBStr)).toEqual(hasAkKerningComposition);
   });
 
+  test("bstrToComposition() keeps a head marker as its own token", (): void => {
+    expect(bstrToComposition("B490/B427;B86^")).toEqual([490, "/", 427, ";", 86, "^"]);
+  });
+
+  test("bstrToComposition() reads a multi-letter code and a code option", (): void => {
+    expect(bstrToComposition("B243/XDEU")).toEqual([243, "/", "XDEU"]);
+    expect(bstrToComposition("B2115;B99:-1")).toEqual([2115, ";", 99, ":", -1]);
+  });
+
+  test("compositionToBstr() writes a code option's number without \"B\"", (): void => {
+    expect(compositionToBstr([2115, ";", 99, ":", -1])).toBe("B2115;B99:-1");
+    expect(compositionToBstr([99, ":", 3])).toBe("B99:3");
+  });
+
   test("bstrToComposition() returns an empty array for unparsable input", (): void => {
     expect(bstrToComposition("asdffr;B1214343")).toEqual([]);
     expect(bstrToComposition("")).toEqual([]);
