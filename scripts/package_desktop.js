@@ -123,8 +123,8 @@ function publishedSha (sums, name) {
  */
 function checkedDownload (version, name, file) {
   const base = `https://nodejs.org/dist/v${version}`;
-  // `--retry`: a release package run is ~110 MB over two downloads, and a transient network
-  // failure should retry rather than fail the build.
+  // `--retry`: each download is tens of MB, and a transient network failure should retry
+  // rather than fail the build.
   run("curl", ["-fsSL", "--retry", "3", "--retry-connrefused", "-o", file, `${base}/${name}`]);
   // Catches a truncated or corrupted download. The checksums come from the same origin over
   // the same TLS connection as the file itself, so this is not a supply-chain guarantee
@@ -425,6 +425,12 @@ function packageWindows (included) {
       `Compress-Archive -Path '${folder}' -DestinationPath '${zip}'`
     ]);
   } else {
+    // Apple's `zip` stores UTF-8 names without the flag that marks them as UTF-8, so Windows'
+    // own extractor misreads them. Every shipped name is ASCII today; fail if one is not.
+    const nonAscii = fs.readdirSync(folder, { recursive: true }).find((name) => /[^\x20-\x7e]/.test(name));
+    if (nonAscii) {
+      throw new Error(`${nonAscii} is not an ASCII name, which a Windows zip built here would garble. Build on Windows.`);
+    }
     run("zip", ["-qr", zip, path.basename(folder)], { cwd: outDir });
   }
   return zip;

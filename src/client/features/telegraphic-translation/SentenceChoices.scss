@@ -24,8 +24,9 @@
 }
 
 /* Closed, the status line is a child of the screen palette's grid, which would draw it in a
-   free cell. It holds only an error then, and is kept for screen readers: sighted users see
-   it in the header when they go back to the layer's palette. */
+   free cell. It holds only an error then, and is kept for screen readers. Sighted users see
+   it in the header when they go back to the layer's palette, unless Home or Back closed the
+   layer. */
 .sentenceChoices:not(.sentenceLayer) > .statusMessage {
   clip-path: inset(50%);
   height: 1px;
