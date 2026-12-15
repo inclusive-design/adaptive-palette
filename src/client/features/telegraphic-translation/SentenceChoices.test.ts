@@ -830,6 +830,21 @@ describe("SentenceChoices", (): void => {
 
       expect(screen.getByRole("status").textContent).not.toBe("");
     });
+
+    test("an error on another palette takes no space", (): void => {
+      adaptivePaletteGlobals.navigationStack.flushReset({ name: "indicators", cells: {} });
+      sentencePaletteSignal.value = "food";
+      sentenceCompletionsSignal.value = { ...WORKING_STATE, status: "error", errorKey: "sentenceModelFailed" };
+      render(html`<${SentenceChoices} id=${CELL_ID} options=${CELL_OPTIONS} />`);
+
+      // Closed, the status line is a child of the screen palette's grid, which would draw it in a
+      // free cell. It stays for screen readers only.
+      const status = screen.getByRole("status");
+      expect(status.textContent).toBe(en.sentenceModelFailed);
+      const box = status.getBoundingClientRect();
+      expect(box.width).toBeLessThanOrEqual(1);
+      expect(box.height).toBeLessThanOrEqual(1);
+    });
   });
 
   describe("marking the model's sentences", (): void => {

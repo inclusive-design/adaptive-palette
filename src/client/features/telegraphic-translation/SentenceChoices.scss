@@ -23,6 +23,20 @@
   display: contents;
 }
 
+/* Closed, the status line is a child of the screen palette's grid, which would draw it in a
+   free cell. It holds only an error then, and is kept for screen readers: sighted users see
+   it in the header when they go back to the layer's palette. */
+.sentenceChoices:not(.sentenceLayer) > .statusMessage {
+  clip-path: inset(50%);
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
 .sentenceLayer {
   background-color: #fffdf5;
   border: 2px solid #333;
