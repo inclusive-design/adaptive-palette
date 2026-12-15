@@ -1,13 +1,14 @@
 /*
  * Tests `findNonSystemLib`: deciding whether a line of `otool` output names a library that
  * will not exist on someone else's Mac. Also `isShipped`, which leaves personal palette sets out,
- * and `includedSets`, `bundleConfig` and `zipName`, which make a bundle for one user's sets.
+ * and `includedSets`, `bundleConfig` and `zipName`, which make a bundle for one user's sets, and
+ * `publishedSha`, which reads a checksum from nodejs.org's `SHASUMS256.txt`.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, test } from "vitest";
-import { bundleConfig, findNonSystemLib, includedSets, isShipped, zipName } from "./package_desktop.js";
+import { bundleConfig, findNonSystemLib, includedSets, isShipped, publishedSha, zipName } from "./package_desktop.js";
 
 // Real `otool -L` shape: the first line is the binary's own path, every later line is a
 // library followed by its version information. The trailing newline is deliberate -- it
@@ -108,4 +109,14 @@ test("a start palette with no language or an unsupported one keeps the config's 
 test("a bundle for one user's sets is named after the first", () => {
   expect(zipName([], "macos")).toBe("AdaptivePalette-macos.zip");
   expect(zipName(["petterBlissChart", "other"], "windows")).toBe("AdaptivePalette-petterBlissChart-windows.zip");
+});
+
+test("publishedSha finds a file by its whole path, not by a name it ends with", () => {
+  const sums = `cf02  node-v26.8.2-win-x64.zip
+2306  win-x64/node.exe
+5432  win-x64/node.lib
+`;
+  expect(publishedSha(sums, "win-x64/node.exe")).toBe("2306");
+  expect(publishedSha(sums, "node-v26.8.2-win-x64.zip")).toBe("cf02");
+  expect(publishedSha(sums, "node.exe")).toBe(undefined);
 });

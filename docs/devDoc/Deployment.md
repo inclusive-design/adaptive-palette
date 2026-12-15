@@ -21,6 +21,11 @@ palette when the app has that language. Its zip is named after the first set, su
 `AdaptivePalette-mySet-macos.zip`, so it never replaces the general bundle. Packaging stops before
 it builds anything if a name is not a set in `dist/palette-sets/`.
 
+To build the Windows bundle on macOS, add `-- --windows`:
+`INCLUDE_SETS=mySet npm run package:desktop -- --windows`. It ships the official `node.exe` from
+nodejs.org for the running Node's version, checked against its published SHA-256 and cached
+beside the macOS binaries. The bundle cannot be run on the Mac, so test it on Windows.
+
 Node's single-executable-application feature was tried first, but its embedded main script
 may only `require()` Node builtins, so `launcher/main.cjs` could not `require("./serve.cjs")`.
 Shipping a plain Node binary and running the launcher as plain CommonJS files avoids that

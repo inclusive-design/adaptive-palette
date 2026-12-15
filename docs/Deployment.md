@@ -34,7 +34,11 @@ the installer. Start it once it is installed, and leave it running.
 
 ## 2. Install Adaptive Palette
 
-Go to the [releases page](https://github.com/inclusive-design/adaptive-palette/releases),
+If you were sent your own package, named after you, such as `AdaptivePalette-annaBlissChart-windows.zip`, use
+it and skip the releases page. It opens on your own palette. Then follow the steps below from
+"open the zip".
+
+Otherwise, go to the [releases page](https://github.com/inclusive-design/adaptive-palette/releases),
 open the newest release, and under **Assets** download `AdaptivePalette-windows.zip` or
 `AdaptivePalette-macos.zip`. The macOS zip works on both Intel and Apple Silicon Macs.
 
@@ -98,8 +102,9 @@ Use it only when you mean to erase your data, such as when you are uninstalling.
 
 There is no automatic update. Check the
 [releases page](https://github.com/inclusive-design/adaptive-palette/releases) for a newer
-version. Updating keeps your messages, settings, About Me notes and saved words, because your
-web browser keeps them, not the app.
+version. If you were sent your own package, wait for a new one to be sent to you instead.
+Updating keeps your messages, settings, About Me notes and saved words, because your web
+browser keeps them, not the app.
 
 ## Uninstalling
 
