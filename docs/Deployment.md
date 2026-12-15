@@ -35,8 +35,7 @@ the installer. Start it once it is installed, and leave it running.
 ## 2. Install Adaptive Palette
 
 If you were sent your own package, named after you, such as `AdaptivePalette-annaBlissChart-windows.zip`, use
-it and skip the releases page. It opens on your own palette. Then follow the steps below from
-"open the zip".
+it and skip the releases page. It opens on your own palette. Then skip to the **Windows** or **macOS** paragraph below.
 
 Otherwise, go to the [releases page](https://github.com/inclusive-design/adaptive-palette/releases),
 open the newest release, and under **Assets** download `AdaptivePalette-windows.zip` or

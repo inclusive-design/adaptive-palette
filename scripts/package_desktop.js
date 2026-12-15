@@ -1,5 +1,6 @@
 /*
- * Build the desktop bundle for whichever platform this is running on.
+ * Build the desktop bundle for whichever platform this is running on, or, with `--windows`,
+ * the Windows bundle on macOS.
  *
  * The result is one zip in `dist-desktop`, holding a Node runtime, the launcher, and the
  * built app. There is no installer: the whole point is that deleting the folder is a
@@ -25,7 +26,8 @@
  * issue and is what was actually verified end to end (see docs/devDoc/Deployment.md).
  *
  * The macOS path downloads both official builds for Apple Silicon and Intel core, and
- * merges them with `lipo`. Windows keeps `process.execPath`.
+ * merges them with `lipo`. A Windows build on Windows ships `process.execPath`; a `--windows`
+ * build elsewhere ships the official `node.exe` from nodejs.org.
  *
  * Run `npm run package:desktop`, which builds `dist/` first. Add `-- --windows` to build the
  * Windows bundle on macOS, with the official `node.exe` from nodejs.org.
@@ -116,8 +118,8 @@ function publishedSha (sums, name) {
  * published SHA-256.
  * @param {string} version - The Node version, without a leading `v`.
  * @param {string} name - The file's path under the release folder.
- * @param {string} file - Where to write it.
- * @returns {void}
+ * @param {string} file - Where to write it. Deleted again if it fails the check.
+ * @returns {string} - The file's SHA-256.
  */
 function checkedDownload (version, name, file) {
   const base = `https://nodejs.org/dist/v${version}`;
@@ -136,12 +138,18 @@ function checkedDownload (version, name, file) {
       `${name} is not listed in ${base}/SHASUMS256.txt, so nodejs.org's download layout has changed.`
     );
   }
-  const actual = createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  const actual = sha256(file);
   if (expected !== actual) {
+    fs.rmSync(file, { force: true });
     throw new Error(
       `${name} does not match its published SHA-256. Expected ${expected}, got ${actual}.`
     );
   }
+  return actual;
+}
+
+function sha256 (file) {
+  return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
 
 /**
@@ -152,14 +160,20 @@ function checkedDownload (version, name, file) {
  */
 function officialWindowsNode (version) {
   const cached = path.join(NODE_CACHE, version, "win-x64", "node.exe");
-  if (!fs.existsSync(cached)) {
-    fs.mkdirSync(path.dirname(cached), { recursive: true });
-    // Downloaded beside `cached` and renamed, so an interrupted run never leaves a partial
-    // `node.exe` that later runs would trust.
-    const partial = `${cached}.partial`;
-    checkedDownload(version, "win-x64/node.exe", partial);
-    fs.renameSync(partial, cached);
+  // The SHA-256 the download was checked against, kept beside it. A cached `node.exe` is
+  // reused only while it still matches: a corrupted or hand-placed copy is downloaded again.
+  const shaFile = `${cached}.sha256`;
+  if (fs.existsSync(cached) && fs.existsSync(shaFile) &&
+      fs.readFileSync(shaFile, "utf8") === sha256(cached)) {
+    return cached;
   }
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  // Downloaded beside `cached` and renamed, so an interrupted run never leaves a partial
+  // `node.exe` that later runs would trust.
+  const partial = `${cached}.partial`;
+  const sha = checkedDownload(version, "win-x64/node.exe", partial);
+  fs.renameSync(partial, cached);
+  fs.writeFileSync(shaFile, sha);
   return cached;
 }
 
@@ -463,6 +477,9 @@ function version () {
 // functions it exports, and importing it must not build, sign, or zip anything.
 if (import.meta.main && process.argv.includes("--response-time-test")) {
   // Needs no `dist`: the test never serves the app.
+  if (process.argv.includes("--windows")) {
+    throw new Error("The Response Time Test zip is built only for the system running this script; drop `--windows`.");
+  }
   if (!["darwin", "win32"].includes(process.platform)) {
     throw new Error(`No Response Time Test zip is built for ${process.platform}.`);
   }
