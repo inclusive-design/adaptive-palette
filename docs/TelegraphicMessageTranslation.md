@@ -156,6 +156,10 @@ The sentence area can be in one of four states:
 
 4. **Error**
    - Announces `⚠ Could not make sentences. Try again.`
+   - On another palette, the error is announced only. It shows in the layer's header when the
+     user goes back to the palette where **Make Sentences** was pressed, unless **Home** or
+     **Back** closed the layer. Then it is not shown again, and **Make Sentences** asks the model
+     again.
    - The sentences already shown and the typing area stay usable.
 
 **Edit message** closes the layer and keeps the message and its attributes. **✓ Done** closes it and

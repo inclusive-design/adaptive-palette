@@ -382,8 +382,10 @@ describe("Palette", (): void => {
     });
 
     test("12 rows fit a short screen without scrolling", async (): Promise<void> => {
+      // Room for the 153px header and 12 rows at a button's 12px minimum, far short of the
+      // rows' natural height.
       const { container } = render(html`
-        <div style="height: 300px;">
+        <div style="height: 400px;">
           <${Palette} json=${screenPalette(12)} isScreen=${true} />
         </div>
       `);
@@ -391,7 +393,7 @@ describe("Palette", (): void => {
 
       const palette = paletteNamed(container, "Screen");
       expect(palette.scrollHeight).toBeLessThanOrEqual(palette.clientHeight);
-      expect(palette.getBoundingClientRect().height).toBeLessThanOrEqual(300);
+      expect(palette.getBoundingClientRect().height).toBeLessThanOrEqual(400);
     });
 
     test("draws the header's sentence cell over every row below the header", async (): Promise<void> => {

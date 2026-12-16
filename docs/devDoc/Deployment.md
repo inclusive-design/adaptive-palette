@@ -21,6 +21,13 @@ palette when the app has that language. Its zip is named after the first set, su
 `AdaptivePalette-mySet-macos.zip`, so it never replaces the general bundle. Packaging stops before
 it builds anything if a name is not a set in `dist/palette-sets/`.
 
+To build the Windows bundle on macOS, add `-- --windows`:
+`INCLUDE_SETS=mySet npm run package:desktop -- --windows`. It ships the official `node.exe` from
+nodejs.org for the running Node's version, checked against its published SHA-256 and cached
+beside the macOS binaries. The bundle cannot be run on the Mac, so test it on Windows.
+Packaging stops if a file name in the bundle is not ASCII: Apple's `zip` does not mark UTF-8
+names, and Windows would extract them garbled. Build such a bundle on Windows.
+
 Node's single-executable-application feature was tried first, but its embedded main script
 may only `require()` Node builtins, so `launcher/main.cjs` could not `require("./serve.cjs")`.
 Shipping a plain Node binary and running the launcher as plain CommonJS files avoids that
@@ -54,8 +61,9 @@ Computer](../Deployment.md) states. Raising `node-version` can raise that floor 
 anything failing, so check `otool -l` for `minos` after a version bump and update the
 install guide to match.
 
-The old warning about a package-manager Node still applies to **Windows**, which does copy
-`process.execPath`: `packageWindows()` bundles whatever `node.exe` is running the script, so
+The old warning about a package-manager Node still applies to a **Windows bundle built on
+Windows**, which copies `process.execPath`: there `packageWindows()` bundles whatever
+`node.exe` is running the script, so
 package with an official build from [nodejs.org](https://nodejs.org/) — the kind
 `actions/setup-node` installs in CI — not one from a package manager. A package manager's
 Node can be linked against library paths specific to the machine that installed it, and

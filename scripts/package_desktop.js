@@ -1,5 +1,6 @@
 /*
- * Build the desktop bundle for whichever platform this is running on.
+ * Build the desktop bundle for whichever platform this is running on, or, with `--windows`,
+ * the Windows bundle on macOS.
  *
  * The result is one zip in `dist-desktop`, holding a Node runtime, the launcher, and the
  * built app. There is no installer: the whole point is that deleting the folder is a
@@ -25,9 +26,11 @@
  * issue and is what was actually verified end to end (see docs/devDoc/Deployment.md).
  *
  * The macOS path downloads both official builds for Apple Silicon and Intel core, and
- * merges them with `lipo`. Windows keeps `process.execPath`.
+ * merges them with `lipo`. A Windows build on Windows ships `process.execPath`; a `--windows`
+ * build elsewhere ships the official `node.exe` from nodejs.org.
  *
- * Run `npm run package:desktop`, which builds `dist/` first.
+ * Run `npm run package:desktop`, which builds `dist/` first. Add `-- --windows` to build the
+ * Windows bundle on macOS, with the official `node.exe` from nodejs.org.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -101,6 +104,80 @@ function checkPortable (binaryPath) {
 }
 
 /**
+ * The SHA-256 that a nodejs.org `SHASUMS256.txt` lists for one file, or `undefined`.
+ * @param {string} sums - The contents of `SHASUMS256.txt`.
+ * @param {string} name - The file's path under the release folder, such as `win-x64/node.exe`.
+ * @returns {string|undefined}
+ */
+function publishedSha (sums, name) {
+  return sums.split("\n").find((line) => line.endsWith(`  ${name}`))?.split(" ")[0];
+}
+
+/**
+ * Download one file of a nodejs.org release to `file`, and fail unless it matches its
+ * published SHA-256.
+ * @param {string} version - The Node version, without a leading `v`.
+ * @param {string} name - The file's path under the release folder.
+ * @param {string} file - Where to write it. Deleted again if it fails the check.
+ * @returns {string} - The file's SHA-256.
+ */
+function checkedDownload (version, name, file) {
+  const base = `https://nodejs.org/dist/v${version}`;
+  // `--retry`: each download is tens of MB, and a transient network failure should retry
+  // rather than fail the build.
+  run("curl", ["-fsSL", "--retry", "3", "--retry-connrefused", "-o", file, `${base}/${name}`]);
+  // Catches a truncated or corrupted download. The checksums come from the same origin over
+  // the same TLS connection as the file itself, so this is not a supply-chain guarantee
+  // and must not be described as one.
+  const sums = execFileSync(
+    "curl", ["-fsSL", "--retry", "3", "--retry-connrefused", `${base}/SHASUMS256.txt`], { encoding: "utf8" }
+  );
+  const expected = publishedSha(sums, name);
+  if (!expected) {
+    throw new Error(
+      `${name} is not listed in ${base}/SHASUMS256.txt, so nodejs.org's download layout has changed.`
+    );
+  }
+  const actual = sha256(file);
+  if (expected !== actual) {
+    fs.rmSync(file, { force: true });
+    throw new Error(
+      `${name} does not match its published SHA-256. Expected ${expected}, got ${actual}.`
+    );
+  }
+  return actual;
+}
+
+function sha256 (file) {
+  return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+/**
+ * The official nodejs.org `node.exe` for 64-bit Windows, downloaded on first use and kept in
+ * `NODE_CACHE` afterwards. Used to build the Windows bundle on another system.
+ * @param {string} version - The Node version, without a leading `v`.
+ * @returns {string} - Path to the cached binary.
+ */
+function officialWindowsNode (version) {
+  const cached = path.join(NODE_CACHE, version, "win-x64", "node.exe");
+  // The SHA-256 the download was checked against, kept beside it. A cached `node.exe` is
+  // reused only while it still matches: a corrupted or hand-placed copy is downloaded again.
+  const shaFile = `${cached}.sha256`;
+  if (fs.existsSync(cached) && fs.existsSync(shaFile) &&
+      fs.readFileSync(shaFile, "utf8") === sha256(cached)) {
+    return cached;
+  }
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  // Downloaded beside `cached` and renamed, so an interrupted run never leaves a partial
+  // `node.exe` that later runs would trust.
+  const partial = `${cached}.partial`;
+  const sha = checkedDownload(version, "win-x64/node.exe", partial);
+  fs.renameSync(partial, cached);
+  fs.writeFileSync(shaFile, sha);
+  return cached;
+}
+
+/**
  * The official nodejs.org binary for one macOS architecture, downloaded on first use and
  * kept in `NODE_CACHE` afterwards.
  * @param {string} version - The Node version, without a leading `v`.
@@ -114,30 +191,9 @@ function officialNode (version, nodeArch) {
   }
   const dir = path.dirname(cached);
   fs.mkdirSync(dir, { recursive: true });
-  const base = `https://nodejs.org/dist/v${version}`;
   const tarName = `node-v${version}-darwin-${nodeArch}.tar.gz`;
   const tarball = path.join(dir, tarName);
-  // `--retry`: a release package run is ~110 MB over two downloads, and a transient network
-  // failure should retry rather than fail the build.
-  run("curl", ["-fsSL", "--retry", "3", "--retry-connrefused", "-o", tarball, `${base}/${tarName}`]);
-  // Catches a truncated or corrupted download. The checksums come from the same origin over
-  // the same TLS connection as the tarball itself, so this is not a supply-chain guarantee
-  // and must not be described as one.
-  const sums = execFileSync(
-    "curl", ["-fsSL", "--retry", "3", "--retry-connrefused", `${base}/SHASUMS256.txt`], { encoding: "utf8" }
-  );
-  const expected = sums.split("\n").find((line) => line.endsWith(`  ${tarName}`))?.split(" ")[0];
-  if (!expected) {
-    throw new Error(
-      `${tarName} is not listed in ${base}/SHASUMS256.txt, so nodejs.org's download layout has changed.`
-    );
-  }
-  const actual = createHash("sha256").update(fs.readFileSync(tarball)).digest("hex");
-  if (expected !== actual) {
-    throw new Error(
-      `${tarName} does not match its published SHA-256. Expected ${expected}, got ${actual}.`
-    );
-  }
+  checkedDownload(version, tarName, tarball);
   // Extract to a staging directory and rename into place. `cached` existing is the only
   // thing a later run checks, so it must not appear until it is complete: a run interrupted
   // mid-extraction would otherwise leave a truncated binary that every later run trusts,
@@ -196,11 +252,14 @@ function copyRuntime (target, nodeName, keep) {
     filter: (src) => src === launcher || (!/\.test\.[cm]?js$/.test(src) && keep(path.basename(src)))
   });
   const nodeTarget = path.join(target, nodeName);
-  if (process.platform === "darwin") {
+  if (nodeName !== "node.exe") {
     buildUniversalNode(nodeTarget);
     checkPortable(nodeTarget);
-  } else {
+  } else if (process.platform === "win32") {
     fs.copyFileSync(process.execPath, nodeTarget);
+  } else {
+    // A Windows bundle built elsewhere, with `--windows`.
+    fs.copyFileSync(officialWindowsNode(process.versions.node), nodeTarget);
   }
   fs.chmodSync(nodeTarget, 0o755);
 }
@@ -360,10 +419,20 @@ function packageWindows (included) {
   copyDist(folder, included);
   const zip = path.join(outDir, zipName(included, "windows"));
   fs.rmSync(zip, { force: true });
-  run("powershell", [
-    "-NoProfile", "-Command",
-    `Compress-Archive -Path '${folder}' -DestinationPath '${zip}'`
-  ]);
+  if (process.platform === "win32") {
+    run("powershell", [
+      "-NoProfile", "-Command",
+      `Compress-Archive -Path '${folder}' -DestinationPath '${zip}'`
+    ]);
+  } else {
+    // Apple's `zip` stores UTF-8 names without the flag that marks them as UTF-8, so Windows'
+    // own extractor misreads them. Every shipped name is ASCII today; fail if one is not.
+    const nonAscii = fs.readdirSync(folder, { recursive: true }).find((name) => /[^\x20-\x7e]/.test(name));
+    if (nonAscii) {
+      throw new Error(`${nonAscii} is not an ASCII name, which a Windows zip built here would garble. Build on Windows.`);
+    }
+    run("zip", ["-qr", zip, path.basename(folder)], { cwd: outDir });
+  }
   return zip;
 }
 
@@ -414,6 +483,9 @@ function version () {
 // functions it exports, and importing it must not build, sign, or zip anything.
 if (import.meta.main && process.argv.includes("--response-time-test")) {
   // Needs no `dist`: the test never serves the app.
+  if (process.argv.includes("--windows")) {
+    throw new Error("The Response Time Test zip is built only for the system running this script; drop `--windows`.");
+  }
   if (!["darwin", "win32"].includes(process.platform)) {
     throw new Error(`No Response Time Test zip is built for ${process.platform}.`);
   }
@@ -426,12 +498,13 @@ if (import.meta.main && process.argv.includes("--response-time-test")) {
   }
   const included = includedSets(process.env.INCLUDE_SETS, path.join(root, "dist", "palette-sets"));
   fs.mkdirSync(outDir, { recursive: true });
-  const zip = process.platform === "darwin"
-    ? packageMac(included)
-    : process.platform === "win32"
-      ? packageWindows(included)
+  // `--windows` builds the Windows bundle on another system, with nodejs.org's `node.exe`.
+  const zip = process.platform === "win32" || process.argv.includes("--windows")
+    ? packageWindows(included)
+    : process.platform === "darwin"
+      ? packageMac(included)
       : (() => { throw new Error(`No desktop bundle is built for ${process.platform}.`); })();
   console.log(`Packaged ${path.relative(root, zip)}`);
 }
 
-export { bundleConfig, findNonSystemLib, includedSets, isShipped, zipName };
+export { bundleConfig, findNonSystemLib, includedSets, isShipped, publishedSha, zipName };
