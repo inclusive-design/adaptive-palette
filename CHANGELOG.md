@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/inclusive-design/adaptive-palette/compare/v0.5.1...v0.6.0) (2026-12-19)
+
+
+### Features
+
+* build windows package on mac, and fix the error display when making sentences fails ([#352](https://github.com/inclusive-design/adaptive-palette/issues/352)) ([71d8a87](https://github.com/inclusive-design/adaptive-palette/commit/71d8a879d6d5f55a28f5d6a88033036fde6b448e))
+
 ## [0.5.1](https://github.com/inclusive-design/adaptive-palette/compare/v0.5.0...v0.5.1) (2026-12-02)
 
 ### Features
