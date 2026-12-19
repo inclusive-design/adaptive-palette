@@ -1,4 +1,4 @@
-# Install Adaptive Palette on Your Computer
+# Install the Adaptive Palette on Your Computer
 
 The Adaptive Palette runs on your own computer, in your own web browser. Nothing you write
 leaves the machine.
