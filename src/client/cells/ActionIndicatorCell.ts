@@ -62,17 +62,25 @@ export function ActionIndicatorCell (props: ActionIndicatorCodeCellPropsType): V
       // 4. insert the rest of the array as it was.
       if (indicatorPositions.length === 0) {
         newComposition = [
-          ...newComposition.slice(0, classifierIndex+1),
+          ...newComposition.slice(0, classifierIndex + 1),
           ";", indicatorId,
-          ...newComposition.slice(classifierIndex+1)
+          ...newComposition.slice(classifierIndex + 1)
         ];
       }
-      // Replace from the right, so a removed code option does not move the positions still to do.
-      // The old indicator's code option, as ":", -1, goes with it.
-      [...indicatorPositions].reverse().forEach((position) => {
-        const composition = newComposition as (string|number)[];
-        composition.splice(position, composition[position + 1] === ":" ? 3 : 1, indicatorId);
-      });
+      else {
+        // Replace the classifier's first indicator and drop any extra stacked indicators on
+        // the classifier. Work from the right so earlier indices remain valid. The old
+        // indicator's code option, as ":", -1, goes with it.
+        for (let i = indicatorPositions.length - 1; i >= 1; i--) {
+          const position = indicatorPositions[i];
+          const hasSeparator = position > 0 && (newComposition[position - 1] === ";" || newComposition[position - 1] === ";;");
+          const start = hasSeparator ? position - 1 : position;
+          const end = position + (newComposition[position + 1] === ":" ? 3 : 1);
+          newComposition.splice(start, end - start);
+        }
+        const firstPosition = indicatorPositions[0];
+        newComposition.splice(firstPosition, newComposition[firstPosition + 1] === ":" ? 3 : 1, indicatorId);
+      }
     }
     // The composition is a single identifier, not an svg builder array.
     else {

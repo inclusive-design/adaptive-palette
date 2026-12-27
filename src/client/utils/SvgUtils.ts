@@ -182,25 +182,25 @@ export function findIndicators (id: SymbolCompositionType): number[] {
 }
 
 /**
- * The positions of a word's own indicators, the ones a new indicator replaces: those on its
- * classifier, or else its grammatical ones. A thing or abstract indicator off the classifier
- * belongs to a word the whole is made of, as in a new word, and stays.
+ * The positions of the indicators attached to the word's classifier. Indicators on
+ * specifiers or other inner parts of the word are not included and stay intact when
+ * the word's indicator is edited or removed.
  * @param {SymbolCompositionType} composition - The word's composition.
- * @return {number[]} - The positions, or an empty array when the indicator goes on the classifier.
+ * @return {number[]} - The positions of the classifier's indicators, or an empty array when
+ *                      the classifier has none.
  */
 export function findWordIndicators (composition: SymbolCompositionType): number[] {
-  const positions = findIndicators(composition);
   if (!Array.isArray(composition)) {
-    return positions;
+    return [];
   }
+  const positions = findIndicators(composition);
   const onClassifier: number[] = [];
   for (let index = findClassifierFromLeft(composition) + 1;
-    (composition[index] === ";" || composition[index] === ";;") && positions.includes(index + 1); index += 2) {
+    (composition[index] === ";" || composition[index] === ";;") && positions.includes(index + 1);
+    index += composition[index + 2] === ":" ? 4 : 2) {
     onClassifier.push(index + 1);
   }
-  return onClassifier.length > 0
-    ? onClassifier
-    : positions.filter((position) => !SEMANTIC_INDICATORS.includes(composition[position] as number));
+  return onClassifier;
 }
 
 /*
@@ -225,6 +225,7 @@ export function isModifier (id: number): boolean {
  * provided, then 0 (zero) is returned.  If the entire sequence of symbols has
  * been processed, and none are left, then 0 (zero) is returned.
  * A combine marker at the start is passed over like a prefix modifier.
+ * If a unique head marker "^" is present, it identifies the classifier directly.
  * @param {SymbolCompositionType} id - The array form of a SymbolCompositionType is a mixture
  *                           of integers and strings.
  * @return {number} - the index of the symbol just after the last modifier.
@@ -232,6 +233,21 @@ export function isModifier (id: number): boolean {
 export function findClassifierFromLeft (id: SymbolCompositionType): number {
   let rightMost = 0;
   if (id.constructor === Array) {
+    // A unique head marker "^" explicitly marks the classifier character.
+    const headPositions: number[] = [];
+    id.forEach((item, index) => {
+      if (item === "^") {
+        headPositions.push(index);
+      }
+    });
+    if (headPositions.length === 1) {
+      let headIndex = headPositions[0] - 1;
+      while (headIndex > 0 && id[headIndex - 1] !== "/" && id[headIndex - 1] !== "//") {
+        headIndex--;
+      }
+      return Math.max(0, headIndex);
+    }
+
     // Prefix modifiers are a sequence of an ID followed by the "/" separator.
     // Examine symbols until a non-modifer symbol is found, advancing the index
     // by 2, or past the whole of a multi-symbol modifier.
@@ -245,7 +261,7 @@ export function findClassifierFromLeft (id: SymbolCompositionType): number {
         index += sequence.length - 1;
       }
       else if (typeof item === "number") {
-        if (isModifier(item) || item === COMBINE_MARKER_ID) {
+        if ((isModifier(item) || item === COMBINE_MARKER_ID) && id[index + 1] !== ";" && id[index + 1] !== ";;") {
           rightMost = index + 2;
         }
         else {
