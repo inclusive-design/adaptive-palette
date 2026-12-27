@@ -208,6 +208,65 @@ describe("ActionRemoveIndicatorCell", (): void => {
     expect(changeEncodingContents.value.payloads[0].composition).toEqual([2115]);
   });
 
+  test("removes only the classifier indicator and leaves specifier indicators intact across repeated clicks", async (): Promise<void> => {
+    // "let us, let's": modifier 401, classifier 960 with action indicator 81, specifier 513 with plural indicator 99.
+    changeEncodingContents.value = {
+      payloads: [{
+        label: "let us",
+        composition: [401, "/", 960, ";", 81, "/", 513, ";", 99, "/", 10],
+        userSelectedSymbolId: 1930,
+        modifierInfo: []
+      }],
+      caretPosition: 0
+    };
+    renderCell(ActionRemoveIndicatorCell, TEST_CELL_ID, testCell.options);
+    const removeIndicatorButton = await screen.findByRole("button", { name: testCell.options.label });
+    expect(removeIndicatorButton).toHaveAttribute("aria-disabled", "false");
+
+    // First click removes only the classifier's indicator.
+    fireEvent.click(removeIndicatorButton);
+    expect(changeEncodingContents.value.payloads[0].composition).toStrictEqual(
+      [401, "/", 960, "/", 513, ";", 99, "/", 10]
+    );
+    expect(removeIndicatorButton).toHaveAttribute("aria-disabled", "true");
+
+    // Second click must not remove the specifier's indicator.
+    fireEvent.click(removeIndicatorButton);
+    expect(changeEncodingContents.value.payloads[0].composition).toStrictEqual(
+      [401, "/", 960, "/", 513, ";", 99, "/", 10]
+    );
+    expect(mockedSpeakUnavailable).toHaveBeenCalledWith(testCell.options.label);
+  });
+
+  test("is unavailable when only a specifier carries an indicator", async (): Promise<void> => {
+    // "museum": classifier 392 has no indicator; specifier 651 carries plural indicator 99.
+    changeEncodingContents.value = {
+      payloads: [{
+        label: "museum",
+        composition: [392, "/", 651, ";", 99, "/", 955],
+        userSelectedSymbolId: 2045,
+        modifierInfo: []
+      }],
+      caretPosition: 0
+    };
+    renderCell(ActionRemoveIndicatorCell, TEST_CELL_ID, testCell.options);
+    const removeIndicatorButton = await screen.findByRole("button", { name: testCell.options.label });
+    expect(removeIndicatorButton).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(removeIndicatorButton);
+    expect(changeEncodingContents.value.payloads[0].composition).toStrictEqual([392, "/", 651, ";", 99, "/", 955]);
+  });
+
+  test("removes a double-semicolon separator along with the classifier indicator", async (): Promise<void> => {
+    changeEncodingContents.value = {
+      payloads: [{ label: "came", composition: [1440, ";;", 92], userSelectedSymbolId: 1440, modifierInfo: [] }],
+      caretPosition: 0
+    };
+    renderCell(ActionRemoveIndicatorCell, TEST_CELL_ID, testCell.options);
+    fireEvent.click(await screen.findByRole("button", { name: testCell.options.label }));
+    expect(changeEncodingContents.value.payloads[0].composition).toEqual([1440]);
+  });
+
   test("keeps the modifiers, joined to the base label", async (): Promise<void> => {
     changeEncodingContents.value = {
       payloads: [blissWordIndicatorThenModifier],

@@ -62,7 +62,7 @@ export function ActionRemoveIndicatorCell (props: ActionIndicatorCodeCellPropsTy
     // could place an indicator with no preceding ";" -- guard rather than
     // blindly consuming one extra element.
     // The indicator's code option, as ":", -1, goes with it.
-    const hasSeparator = indicatorIndex > 0 && newCompositionArr[indicatorIndex - 1] === ";";
+    const hasSeparator = indicatorIndex > 0 && (newCompositionArr[indicatorIndex - 1] === ";" || newCompositionArr[indicatorIndex - 1] === ";;");
     const end = indicatorIndex + (newCompositionArr[indicatorIndex + 1] === ":" ? 3 : 1);
     newComposition = [
       ...newCompositionArr.slice(0, hasSeparator ? indicatorIndex - 1 : indicatorIndex),

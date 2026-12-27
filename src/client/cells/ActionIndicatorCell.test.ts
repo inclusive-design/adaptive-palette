@@ -135,6 +135,54 @@ describe("ActionIndicatorCell", (): void => {
     await waitFor(() => expect(symbol().composition).toStrictEqual([2115, ";", 99]));
   });
 
+  test("replaces only the classifier indicator and preserves specifier indicators", async (): Promise<void> => {
+    // Classifier 960 carries indicator 81; specifier 513 carries indicator 86.
+    setMessage({
+      label: "let us",
+      composition: [401, "/", 960, ";", 81, "/", 513, ";", 86, "/", 10],
+      userSelectedSymbolId: 1930,
+      modifierInfo: []
+    });
+    fireEvent.click(await renderButton());
+    await waitFor(() => expect(symbol().composition).toStrictEqual([401, "/", 960, ";", 99, "/", 513, ";", 86, "/", 10]));
+  });
+
+  test("adds the indicator to the classifier when only specifiers carry indicators", async (): Promise<void> => {
+    // "animal (protected)": classifier 122 has no indicator; specifier 548 carries indicator 84.
+    setMessage({
+      label: "animal (protected)",
+      composition: [122, "/", 548, ";", 84],
+      userSelectedSymbolId: 1201,
+      modifierInfo: []
+    });
+    fireEvent.click(await renderButton());
+    await waitFor(() => expect(symbol().composition).toStrictEqual([122, ";", 99, "/", 548, ";", 84]));
+  });
+
+  test("adds the indicator to the classifier without clobbering multiple specifier indicators", async (): Promise<void> => {
+    // Classifier 392 has no indicator; two specifiers carry indicators 97 and 86.
+    setMessage({
+      label: "sukkah",
+      composition: [392, "/", 548, ";", 97, "/", 666, ";", 86],
+      userSelectedSymbolId: 2512,
+      modifierInfo: []
+    });
+    fireEvent.click(await renderButton());
+    await waitFor(() => expect(symbol().composition).toStrictEqual([392, ";", 99, "/", 548, ";", 97, "/", 666, ";", 86]));
+  });
+
+  test("replaces stacked indicators on the classifier with a single new indicator", async (): Promise<void> => {
+    // "to harness": classifier 428 carries both 81 and 97.
+    setMessage({
+      label: "to harness",
+      composition: [368, "/", 428, ";", 81, ";", 97, "/", 232],
+      userSelectedSymbolId: 4287,
+      modifierInfo: []
+    });
+    fireEvent.click(await renderButton());
+    await waitFor(() => expect(symbol().composition).toStrictEqual([368, "/", 428, ";", 99, "/", 232]));
+  });
+
   test("An indicator lands on the base symbol after a multi-symbol prefix modifier", async (): Promise<void> => {
     changeEncodingContents.value = {
       payloads: [{

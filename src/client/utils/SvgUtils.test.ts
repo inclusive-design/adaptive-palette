@@ -160,13 +160,26 @@ describe("SvgUtils", (): void => {
     expect(indicatorPositions.length).toEqual(0);
   });
 
-  test("findWordIndicators() finds the word's own indicators", (): void => {
+  test("findWordIndicators() finds only the classifier's own indicators", (): void => {
     // On the classifier, past the combine marker: the thing indicator inside stays out.
     expect(findWordIndicators([233, "/", 428, ";", 84, "/", 428, ";", 97, "/", 148, "/", 233])).toEqual([4]);
-    // None on the classifier: a thing indicator on an inner part is not the word's.
+    // On the classifier with a non-semantic indicator on a specifier ("let us, let's"): only the classifier's indicator is returned.
+    expect(findWordIndicators([401, "/", 960, ";", 81, "/", 513, ";", 99, "/", 10])).toEqual([4]);
+    // After the classifier indicator is removed, the specifier's indicator is not returned.
+    expect(findWordIndicators([401, "/", 960, "/", 513, ";", 99, "/", 10])).toEqual([]);
+    // None on the classifier: indicators on specifiers stay out, whether semantic or grammatical.
     expect(findWordIndicators([126, "/", 428, ";", 97, "/", 148])).toEqual([]);
-    // None on the classifier: a grammatical one elsewhere is, as in some vocabulary words.
-    expect(findWordIndicators([122, "/", 548, ";", 84])).toEqual([4]);
+    expect(findWordIndicators([122, "/", 548, ";", 84])).toEqual([]);
+    expect(findWordIndicators([392, "/", 651, ";", 99, "/", 955])).toEqual([]);
+    expect(findWordIndicators([392, "/", 548, ";", 97, "/", 666, ";", 99])).toEqual([]);
+    // Multiple indicators stacked on the classifier ("to harness") and a code option on the classifier.
+    expect(findWordIndicators([368, "/", 428, ";", 81, ";", 97, "/", 232])).toEqual([4, 6]);
+    expect(findWordIndicators([2115, ";", 99, ":", -1, ";", 81])).toEqual([2, 6]);
+    // Modifier symbol acting as classifier with its own indicator ("more", "enough").
+    expect(findWordIndicators([937, ";", 86])).toEqual([2]);
+    expect(findWordIndicators([449, "/", 937, ";", 86])).toEqual([4]);
+    // Head marker marks the classifier when it is not the first symbol ("early").
+    expect(findWordIndicators([158, "/", 655, ";", 86, "^"])).toEqual([4]);
     expect(findWordIndicators(singleId)).toEqual([]);
   });
 
@@ -185,6 +198,14 @@ describe("SvgUtils", (): void => {
 
     // A combine marker at the start is passed over: the indicator goes on the classifier inside.
     expect(findClassifierFromLeft([233, "/", 126, "//", 449, "/", 640, "/", 233])).toEqual(2);
+
+    // A modifier carrying an indicator is the classifier itself, not a prefix modifier.
+    expect(findClassifierFromLeft([937, ";", 86])).toEqual(0);
+    expect(findClassifierFromLeft([449, "/", 937, ";", 86])).toEqual(2);
+
+    // A unique head marker identifies the classifier.
+    expect(findClassifierFromLeft([158, "/", 655, ";", 86, "^"])).toEqual(2);
+    expect(findClassifierFromLeft([117, "/", 513, "^"])).toEqual(2);
 
     // The original `expectedMixedSeparatorsComposition` has no modifiers; also a single id has no modifiers.
     expect(findClassifierFromLeft(expectedMixedSeparatorsComposition)).toEqual(0);
